@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.PocketNote" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0E1116</item>
+    </style>
+</resources>

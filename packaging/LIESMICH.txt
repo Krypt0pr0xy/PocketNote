@@ -1,0 +1,13 @@
+PocketNote für den PC
+=====================
+
+Windows: PocketNote.bat doppelklicken.
+Linux:   ./PocketNote.sh starten, optional ./install.sh für einen Eintrag im Startmenü.
+
+Java muss nicht installiert sein (liegt im Ordner "runtime").
+Notizen liegen unter
+  Windows: %APPDATA%\PocketNote
+  Linux:   ~/.local/share/PocketNote
+
+Updates: Einstellungen -> Nach Updates suchen (lädt die neue Version automatisch).
+Windows-Firewall: Beim ersten Start "Zugriff zulassen" (privates Netzwerk), sonst finden sich die Geräte nicht.

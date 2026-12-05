@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Baut Android-APK und PC-Versionen (Windows/Linux) und legt sie auf den Branch "apk"
+# (ein einziger Commit, wird jedes Mal ersetzt). Download am Handy:
+#   https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.apk
+# version.json dort liest die Update-Funktion beider Apps.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO=https://github.com/Krypt0pr0xy/PocketNote/raw/apk
+BUILD_ID=$(date +%s)
+./gradlew -q :app:assembleRelease :desktop:jarLinux :desktop:jarWindows -PbuildId="$BUILD_ID"
+APK=app/build/outputs/apk/release/app-release.apk
+VER=$(grep -oP '^pnVersionName=\K.+' gradle.properties)
+CODE=$(grep -oP '^pnVersionCode=\K[0-9]+' gradle.properties)
+REV=$(git rev-parse --short HEAD)
+
+# Schlanke Java-Laufzeiten per jlink (Windows aus den jmods des Temurin-JDK, gleiche Version wie hier)
+JDK_CACHE="$HOME/.cache/pocketnote-jdk"
+HOST_VER=$(java -version 2>&1 | grep -oP 'version "\K[^"]+')
+WIN_JDK=$(ls -d "$JDK_CACHE"/jdk-"$HOST_VER"* 2>/dev/null | head -1 || true)
+if [ -z "$WIN_JDK" ]; then
+  # jlink braucht jmods derselben Version wie das lokale JDK
+  mkdir -p "$JDK_CACHE"
+  curl -sfL -o "$JDK_CACHE/w.zip" "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse"
+  (cd "$JDK_CACHE" && unzip -q -o w.zip && rm w.zip)
+  WIN_JDK=$(ls -d "$JDK_CACHE"/jdk-"$HOST_VER"* 2>/dev/null | head -1 || true)
+  [ -n "$WIN_JDK" ] || { echo "Windows-JDK passt nicht zu Java $HOST_VER"; exit 1; }
+fi
+MODS=java.base,java.desktop,java.logging,java.naming,java.sql,java.management,jdk.unsupported,jdk.crypto.ec,jdk.zipfs,jdk.accessibility,java.net.http,jdk.localedata
+JL="--add-modules $MODS --include-locales=de,en --strip-debug --no-header-files --no-man-pages --compress=zip-9"
+
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+OUT="$TMP/apk"; mkdir -p "$OUT"
+cp "$APK" "$OUT/PocketNote.apk"
+cp desktop/build/dist/PocketNote-linux.jar desktop/build/dist/PocketNote-windows.jar "$OUT/"
+
+for os in windows linux; do
+  P="$TMP/pkg-$os/PocketNote"; mkdir -p "$P/lib"
+  if [ $os = windows ]; then jlink --module-path "$WIN_JDK/jmods" $JL --output "$P/runtime"; cp packaging/PocketNote.bat "$P/"
+  else jlink $JL --output "$P/runtime"; cp packaging/PocketNote.sh packaging/install.sh "$P/"; fi
+  cp desktop/build/dist/PocketNote-$os.jar "$P/lib/PocketNote.jar"
+  cp packaging/LIESMICH.txt "$P/"
+  cp docs/icon.png "$P/pocketnote.png" 2>/dev/null || true
+done
+(cd "$TMP/pkg-windows" && zip -q -9 -r "$OUT/PocketNote-Windows.zip" PocketNote)
+(cd "$TMP/pkg-linux" && tar -czf "$OUT/PocketNote-Linux.tar.gz" PocketNote)
+
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+cat > "$OUT/version.json" <<EOJ
+{"versionCode":$CODE,"buildId":$BUILD_ID,"versionName":"$VER","commit":"$REV","sha256":"$(sha "$OUT/PocketNote.apk")","url":"$REPO/PocketNote.apk",
+ "desktop":{"windows":{"url":"$REPO/PocketNote-windows.jar","sha256":"$(sha "$OUT/PocketNote-windows.jar")"},
+            "linux":{"url":"$REPO/PocketNote-linux.jar","sha256":"$(sha "$OUT/PocketNote-linux.jar")"}}}
+EOJ
+printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Windows.zip\n- Linux: %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
+ls -la "$OUT"
+git -C "$OUT" init -q -b apk
+git -C "$OUT" add -A
+git -C "$OUT" -c user.name="PocketNote" -c user.email="apk@localhost" commit -qm "Release $VER ($REV)"
+git fetch -q "$OUT" apk
+git push -qf origin FETCH_HEAD:refs/heads/apk
+echo "$REPO/PocketNote.apk"
