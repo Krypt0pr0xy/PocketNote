@@ -72,17 +72,29 @@ fun SettingsScreen(a: AppState, bottomBar: @Composable () -> Unit) {
                 Hint("So erscheint dieses Gerät auf deinen anderen Geräten.")
                 TextButton(onClick = { rename = true }) { Text("Umbenennen") }
 
-                Header("Daten", Modifier.padding(top = 8.dp))
-                Hint("Alles liegt lokal in ${a.store.dir.absolutePath}")
-                OutlinedButton(onClick = { a.exportMarkdown { a.message = it } }) { Text("Als Markdown exportieren") }
-                Hint("Ein Ordner pro Notizbuch, eine .md-Datei pro Seite (z. B. für Obsidian), unter ${a.exportDir.absolutePath}")
+                Header("Speicherort", Modifier.padding(top = 8.dp))
+                Hint("Alle Notizen liegen lesbar als Markdown-Dateien auf diesem Gerät (ein Ordner pro Notizbuch). Du kannst sie auch mit anderen Programmen wie Obsidian öffnen und bearbeiten.")
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(a.store.notesDir.absolutePath, style = MaterialTheme.typography.bodyMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                }
+                val files = app.pocketnote.rememberFileActions()
+                if (files.canOpenFolder) OutlinedButton(onClick = { files.openFolder(a.store.notesDir) }) { Text("Ordner öffnen") }
+
+                Header("Import", Modifier.padding(top = 8.dp))
+                Hint("Markdown-Dateien (.md, .txt) ins aktuelle Notizbuch übernehmen, oder einen ganzen Ordner (z. B. Obsidian-Tresor) als neues Notizbuch.")
+                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { importInto(a, files, false) }) { Text("Dateien …") }
+                    OutlinedButton(onClick = { importInto(a, files, true) }) { Text("Ordner …") }
+                }
+                Hint("Export als PDF oder Markdown: im Menü ⋮ einer Seite oder eines Notizbuchs.")
 
                 Header("App", Modifier.padding(top = 8.dp))
                 Text("PocketNote ${appVersion()} · ${a.platform}", style = MaterialTheme.typography.bodyLarge)
+                Toggle("Automatisch aktualisieren", if (a.platform == "Android") "Beim Start nach neuen Versionen suchen" else "Neue Versionen im Hintergrund laden, beim nächsten Start aktiv", st.autoUpdate) { a.updateSettings(st.copy(autoUpdate = it)) }
                 UpdateCheck(auto = false)
                 Hint(
                     "PocketNote speichert alle Notizen nur auf deinen Geräten und gleicht sie im lokalen Netzwerk verschlüsselt ab. " +
-                        "Es gibt keinen Server und kein Konto.",
+                        "Es gibt keinen Server und kein Konto. Daten bleiben lokal: ${a.store.notesDir.absolutePath}",
                     Modifier.padding(top = 8.dp, bottom = 24.dp),
                 )
             }

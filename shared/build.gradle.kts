@@ -29,6 +29,7 @@ kotlin {
             dependsOn(commonMain)
             dependencies {
                 api("org.bouncycastle:bcprov-jdk18on:1.79")   // X25519, HKDF, SRP-6a (Kopplung)
+                implementation("com.google.zxing:core:3.5.3")  // QR-Code für die Kopplung
             }
         }
         val androidMain by getting {
@@ -37,6 +38,8 @@ kotlin {
                 api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
                 implementation("androidx.activity:activity-compose:1.10.1")
                 implementation("androidx.core:core-ktx:1.13.1")
+                implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }  // QR-Scanner mit Kamera
+                implementation("androidx.documentfile:documentfile:1.0.1")     // Ordner-Import
             }
         }
         val desktopMain by getting {

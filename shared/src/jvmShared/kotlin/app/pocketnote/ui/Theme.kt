@@ -129,6 +129,20 @@ private fun spec(s: ThemeStyle) = when (s) {
 
 val LocalSpec = staticCompositionLocalOf { Kontrast }
 
+/** PC-/Tablet-Layout: ruhigere Kopfzeilen (kein farbiger Balken), mehr Weissraum. */
+val LocalWide = staticCompositionLocalOf { false }
+
+/** PC: Hintergründe der drei Spalten (Seitenleiste dunkler, Editor am hellsten). */
+object Panes {
+    @Composable fun sidebar() = MaterialTheme.colorScheme.let { lerp(it.background, it.surfaceContainerHigh, 0.55f) }
+    @Composable fun list() = MaterialTheme.colorScheme.background
+    @Composable fun editor() = MaterialTheme.colorScheme.let { if (LocalWide.current) it.surfaceContainer else it.background }
+}
+
+/** Kopfzeile farbig gefüllt? (nur Handy, Stil Kontrast) */
+@Composable
+fun headerFilled() = LocalSpec.current.filledHeader && !LocalWide.current
+
 private fun typography(sp: StyleSpec): Typography {
     val t = Typography()
     fun TextStyle.f(ff: FontFamily) = copy(fontFamily = ff)
@@ -175,7 +189,7 @@ fun cardBorder(): BorderStroke? = if (LocalSpec.current.border) BorderStroke(1.d
 @Composable
 fun appBarColors(): TopAppBarColors {
     val c = MaterialTheme.colorScheme
-    return if (LocalSpec.current.filledHeader) TopAppBarDefaults.topAppBarColors(
+    return if (LocalSpec.current.filledHeader && !LocalWide.current) TopAppBarDefaults.topAppBarColors(
         containerColor = c.primary, titleContentColor = c.onPrimary, actionIconContentColor = c.onPrimary, navigationIconContentColor = c.onPrimary,
     ) else TopAppBarDefaults.topAppBarColors(containerColor = c.background)
 }

@@ -35,13 +35,24 @@ cp desktop/build/dist/PocketNote-linux.jar desktop/build/dist/PocketNote-windows
 
 for os in windows linux; do
   P="$TMP/pkg-$os/PocketNote"; mkdir -p "$P/lib"
-  if [ $os = windows ]; then jlink --module-path "$WIN_JDK/jmods" $JL --output "$P/runtime"; cp packaging/PocketNote.bat "$P/"
+  if [ $os = windows ]; then jlink --module-path "$WIN_JDK/jmods" $JL --output "$P/runtime"; cp packaging/pocketnote.ico "$P/"
   else jlink $JL --output "$P/runtime"; cp packaging/PocketNote.sh packaging/install.sh "$P/"; fi
   cp desktop/build/dist/PocketNote-$os.jar "$P/lib/PocketNote.jar"
-  cp packaging/LIESMICH.txt "$P/"
-  cp docs/icon.png "$P/pocketnote.png" 2>/dev/null || true
+  [ $os = linux ] && cp packaging/LIESMICH.txt "$P/"
+  cp docs/icon.png "$P/pocketnote.png"
 done
-(cd "$TMP/pkg-windows" && python3 -m zipfile -c "$OUT/PocketNote-Windows.zip" PocketNote)
+
+# Windows: Setup.exe (NSIS, pro Benutzer, Startmenü + Desktop, Deinstallation in den Windows-Einstellungen)
+makensis -V2 -DVERSION="$VER" -DSRC="$TMP/pkg-windows/PocketNote" -DOUT="$OUT/PocketNote-Setup.exe" packaging/windows/installer.nsi
+
+# Linux: .deb (Debian/Ubuntu/Mint) + portables tar.gz
+D="$TMP/deb"; mkdir -p "$D/DEBIAN" "$D/opt/pocketnote" "$D/usr/bin" "$D/usr/share/applications" "$D/usr/share/icons/hicolor/256x256/apps"
+cp -r "$TMP/pkg-linux/PocketNote/runtime" "$TMP/pkg-linux/PocketNote/lib" "$D/opt/pocketnote/"
+cp docs/icon.png "$D/usr/share/icons/hicolor/256x256/apps/pocketnote.png"
+printf '#!/bin/sh\nexec /opt/pocketnote/runtime/bin/java -jar /opt/pocketnote/lib/PocketNote.jar "$@"\n' > "$D/usr/bin/pocketnote"; chmod 755 "$D/usr/bin/pocketnote"
+printf '[Desktop Entry]\nType=Application\nName=PocketNote\nComment=Notizen, lokal und ohne Server\nExec=pocketnote\nIcon=pocketnote\nCategories=Office;Utility;\nTerminal=false\nStartupWMClass=app-pocketnote-desktop-MainKt\n' > "$D/usr/share/applications/pocketnote.desktop"
+printf 'Package: pocketnote\nVersion: %s\nArchitecture: amd64\nMaintainer: PocketNote <apk@localhost>\nSection: editors\nPriority: optional\nDescription: Dezentrale Notiz-App\n Notizen wie OneNote/Obsidian, lokal als Markdown, Sync im lokalen Netz ohne Server.\n' "$VER" > "$D/DEBIAN/control"
+dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/PocketNote.deb" >/dev/null
 (cd "$TMP/pkg-linux" && tar -czf "$OUT/PocketNote-Linux.tar.gz" PocketNote)
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -50,7 +61,7 @@ cat > "$OUT/version.json" <<EOJ
  "desktop":{"windows":{"url":"$REPO/PocketNote-windows.jar","sha256":"$(sha "$OUT/PocketNote-windows.jar")"},
             "linux":{"url":"$REPO/PocketNote-linux.jar","sha256":"$(sha "$OUT/PocketNote-linux.jar")"}}}
 EOJ
-printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Windows.zip\n- Linux: %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
+printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Setup.exe\n- Linux (Debian/Ubuntu): %s/PocketNote.deb\n- Linux (andere): %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
 ls -la "$OUT"
 git -C "$OUT" init -q -b apk
 git -C "$OUT" add -A

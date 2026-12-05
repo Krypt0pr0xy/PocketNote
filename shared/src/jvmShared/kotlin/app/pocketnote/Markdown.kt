@@ -83,7 +83,7 @@ object Markdown {
     data class UrlLink(val label: String, val url: String) : Span
     data class TagSpan(val tag: String) : Span
 
-    private val inline = Regex("\\[\\[([^\\]]+)]]|\\[([^\\]]+)]\\(([^)\\s]+)\\)|`([^`]+)`|\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~|(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])|(?<![\\w#&/])#([\\p{L}\\d_-]*\\p{L}[\\p{L}\\d_-]*)|(https?://[^\\s)]+)")
+    private val inline = Regex("\\[\\[([^\\]]+)]]|\\[([^\\]]+)]\\(([^)\\s]+)\\)|`([^`]+)`|\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~|(?<![\\w*])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![\\w*])|(?<![\\w#&/])#([\\p{L}\\d_-]*\\p{L}[\\p{L}\\d_-]*)|(https?://[^\\s)]+)")
 
     fun spans(s: String, bold: Boolean = false, italic: Boolean = false, strike: Boolean = false): List<Span> {
         val out = mutableListOf<Span>()

@@ -57,12 +57,19 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val style: ThemeStyle = ThemeStyle.KONTRAST,
     val syncEnabled: Boolean = true,
-    /** Neue Seiten im Lesemodus öffnen (sonst direkt bearbeiten). */
-    val openInReadMode: Boolean = true,
+    /** Seiten im Lesemodus öffnen (sonst direkt im Editor). */
+    val openInReadMode: Boolean = false,
     val monoEditor: Boolean = false,
     val textScale: Float = 1f,
     /** Feste Adressen anderer eigener Geräte ("192.168.1.20" oder "host:48231"), falls Broadcasts im Netz gesperrt sind. */
     val manualPeers: List<String> = emptyList(),
+    /** PC: Seitenleiste (Notizbücher) und Seitenspalte eingeklappt. */
+    val sidebarCollapsed: Boolean = false,
+    val pagesCollapsed: Boolean = false,
+    /** Seiten, deren Unterseiten zugeklappt sind. */
+    val collapsedPages: Set<String> = emptySet(),
+    /** Updates im Hintergrund laden (PC) bzw. beim Start anbieten. */
+    val autoUpdate: Boolean = true,
 )
 
 /**

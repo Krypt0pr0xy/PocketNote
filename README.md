@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.apk"><img src="https://img.shields.io/badge/Android-APK-2EA66F?style=for-the-badge&logo=android&logoColor=white" alt="APK"></a>
-  <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-Windows.zip"><img src="https://img.shields.io/badge/Windows-ZIP-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows"></a>
-  <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-Linux.tar.gz"><img src="https://img.shields.io/badge/Linux-tar.gz-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux"></a>
+  <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-Setup.exe"><img src="https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.deb"><img src="https://img.shields.io/badge/Linux-.deb-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux"></a>
   <img src="https://img.shields.io/badge/Kotlin-Compose%20Multiplatform-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin">
 </p>
 
@@ -25,19 +25,22 @@
 |---|---|
 | 📓 **Notizbücher, Seiten, Unterseiten** | Aufbau wie OneNote, auf dem PC drei Spalten nebeneinander |
 | 🔗 **Verlinkte Notizen** | `[[Seitenname]]` wie in Obsidian, Rückverweise unten auf jeder Seite, fehlende Seiten werden per Klick angelegt |
-| ✍️ **Markdown** | Überschriften, fett/kursiv, Listen, Aufgaben zum Abhaken, Zitate, Code. Lesen oder Bearbeiten mit einem Tipp |
+| ✍️ **Editor** | Formatierung sofort sichtbar, Leiste mit Fett/Kursiv/Listen/Aufgaben/Links, Listen laufen bei Enter weiter, Rückgängig, Tastenkürzel (Strg+B/I/K/Z/1/2/3/L), Vorschläge beim Tippen von `[[` |
+| 📁 **Lesbar gespeichert** | Jede Seite ist eine normale Markdown-Datei, ein Ordner pro Notizbuch. Mit Obsidian oder einem Texteditor bearbeitbar, Änderungen werden übernommen |
 | 🔎 **Suche & #Schlagwörter** | Volltextsuche über alle Notizbücher |
 | 🔄 **Sync im lokalen Netz** | WLAN/LAN, ohne Server und ohne Internet. Geräte finden sich automatisch |
 | 🔐 **Nur deine Geräte** | Gekoppelt per 8-stelligem Code. Geräte anderer Personen im gleichen Netz bekommen nichts |
 | ⚔️ **Konfliktsicher** | Gleichzeitige Änderungen auf zwei Geräten: beide Fassungen bleiben erhalten |
-| 📤 **Markdown-Export** | Ein Ordner pro Notizbuch, z. B. für Obsidian |
+| 📤 **Export / Import** | Seite oder Notizbuch als PDF oder Markdown; Markdown-Dateien oder ganze Ordner (Obsidian) importieren |
+| 📷 **Koppeln per QR-Code** | PC zeigt QR-Code, Handy scannt ihn mit der Kamera |
 | 🎨 **4 Designs** | Kontrast, Feuilleton, Magazin, Terminal, jeweils hell und dunkel, wie in allen Pocket-Apps |
-| ⬆️ **Update in der App** | Android und PC: *Einstellungen → Nach Updates suchen* |
+| ⬆️ **Automatische Updates** | PC: lädt neue Versionen im Hintergrund, Neustart mit einem Klick. Android: Hinweis beim Start |
+| 🖥️ **Einfache Installation** | Windows: Setup.exe (ohne Adminrechte, Startmenü + Desktop). Linux: .deb oder portables Archiv. Java ist eingebaut |
 
 ## Geräte verbinden
 
-1. Erstes Gerät: **Sync → Kopplungscode anzeigen**
-2. Neues Gerät (gleiches Netzwerk): **Sync → Mit meinem Tresor verbinden**, Gerät wählen, Code eingeben
+1. Erstes Gerät: **Sync → Kopplungscode anzeigen** (QR-Code + 8-stelliger Code)
+2. Neues Gerät (gleiches Netzwerk): **QR-Code scannen** (Handy) oder Gerät wählen und Code eingeben
 3. Fertig. Ab jetzt gleichen sich die Geräte automatisch ab, sobald sie im gleichen Netz sind.
 
 Finden sich die Geräte nicht (Gäste-WLAN, getrennte Subnetze): unter *Feste Adressen* die IP des anderen Geräts eintragen.
@@ -56,11 +59,19 @@ Finden sich die Geräte nicht (Gäste-WLAN, getrennte Subnetze): unter *Feste Ad
 
 | | |
 |---|---|
-| Android | App-Speicher (nicht in Android-Backups) |
-| Windows | `%APPDATA%\PocketNote` |
-| Linux | `~/.local/share/PocketNote` |
+| | Notizen (Markdown) | Einstellungen, Tresorschlüssel |
+|---|---|---|
+| Android | `Android/data/app.pocketnote/files/Notizen` | App-Speicher |
+| Windows | `Dokumente\PocketNote` | `%APPDATA%\PocketNote` |
+| Linux | `~/Documents/PocketNote` | `~/.local/share/PocketNote` |
 
-Eine JSON-Datei pro Seite in `items/`, dazu `vault.json` (Tresorschlüssel, geheim halten).
+```
+PocketNote/
+  Projekte/                  Notizbuch = Ordner
+    Gartenhaus.md            Seite (kurzer Kopf mit id/Version, darunter normales Markdown)
+    Gartenhaus/              Unterseiten
+      Materialliste.md
+```
 
 ## Entwicklung
 

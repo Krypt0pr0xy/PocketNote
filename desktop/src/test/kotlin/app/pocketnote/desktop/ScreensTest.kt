@@ -38,7 +38,9 @@ class ScreensTest {
         val a = AppState(st, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), "Linux", st.dir)
         val nb = a.newNotebook("Projekte", 1)
         val p = a.newPage(nb.id, "Gartenhaus")
-        a.save(p.copy(body = "# Gartenhaus\n\nPlanung für den **Frühling**. Siehe [[Erste Schritte]].\n\n- [x] Masse nehmen\n- [ ] Holz bestellen #einkauf\n- [ ] Fundament\n\n> Bewilligung bei der Gemeinde abklären"))
+        a.save(p.copy(body = "Planung für den **Frühling** – Umlaute äöü ÄÖÜ ß €. Siehe [[Erste Schritte]].\n\n## Aufgaben\n\n- [x] Masse nehmen\n- [ ] Holz bestellen #einkauf\n- [ ] Fundament\n  - Beton\n  - Schalung\n\n1. Erstens\n2. Zweitens\n\n```\nval x = 42\n```\n\n> Bewilligung bei der Gemeinde abklären\n\n" + "Langer Absatz mit viel Text, der umbrechen muss. ".repeat(12)))
+        a.save(a.store.get(p.id)!!.copy(title = "Gartenhaus"))
+        if (false) a.save(p.copy(body = "# Gartenhaus\n\nPlanung für den **Frühling**. Siehe [[Erste Schritte]].\n\n- [x] Masse nehmen\n- [ ] Holz bestellen #einkauf\n- [ ] Fundament\n\n> Bewilligung bei der Gemeinde abklären"))
         a.newPage(p.id, "Materialliste")
         a.newNotebook("Privat", 2)
         a.notebookId = nb.id
@@ -59,7 +61,13 @@ class ScreensTest {
             shot("pc-${style.name.lowercase()}", 1600, 1000) { AppTheme(dark = style == ThemeStyle.TERMINAL, style = style) { Main(a) } }
         }
         shot("phone-page", 1000, 2100) { AppTheme(dark = false, style = ThemeStyle.KONTRAST) { Main(a) } }
+        File(out, "seite.pdf").writeBytes(a.exportPdf(a.pageId!!))
+        File(out, "notizbuch.pdf").writeBytes(a.exportPdf(a.notebookId!!))
         a.editing = true
+        shot("pc-edit", 1600, 1000) { AppTheme(dark = false, style = ThemeStyle.KONTRAST) { Main(a) } }
+        a.updateSettings(a.settings.copy(sidebarCollapsed = true, pagesCollapsed = true))
+        shot("pc-collapsed", 1600, 1000) { AppTheme(dark = true, style = ThemeStyle.KONTRAST) { Main(a) } }
+        a.updateSettings(a.settings.copy(sidebarCollapsed = false, pagesCollapsed = false))
         shot("phone-edit", 1000, 2100) { AppTheme(dark = true, style = ThemeStyle.MAGAZIN) { Main(a) } }
         a.editing = false; a.pageId = null
         shot("phone-pages", 1000, 2100) { AppTheme(dark = false, style = ThemeStyle.FEUILLETON) { Main(a) } }

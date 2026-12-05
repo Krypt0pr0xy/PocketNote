@@ -21,7 +21,11 @@ class MainViewModel(app: android.app.Application) : androidx.lifecycle.AndroidVi
     private val wifi = app.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     // Ohne Multicast-Sperre verwerfen viele Handys Broadcasts im WLAN (Geräte würden sich nicht finden)
     private val mlock = wifi.createMulticastLock("pocketnote-sync").apply { setReferenceCounted(false) }
-    val store = run { System.setProperty("pocketnote.deviceName", android.os.Build.MODEL); Store(File(app.filesDir, "notes")) }
+    // Notizen lesbar als Markdown unter Android/data/app.pocketnote/files/Notizen (per USB/Dateimanager erreichbar)
+    val store = run {
+        System.setProperty("pocketnote.deviceName", android.os.Build.MODEL)
+        Store(File(app.filesDir, "notes"), File(app.getExternalFilesDir(null) ?: app.filesDir, "Notizen"))
+    }
     val state = AppState(
         store, viewModelScope, "Android",
         exportDir = app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: app.filesDir,
@@ -47,7 +51,7 @@ class MainActivity : ComponentActivity() {
             }
             AppTheme(dark = dark, style = a.settings.style) {
                 Main(a)
-                UpdateCheck(auto = true)   // neue Version auf GitHub? -> Dialog
+                if (a.settings.autoUpdate) UpdateCheck(auto = true)   // neue Version auf GitHub? -> Dialog
             }
         }
         if (savedInstanceState == null) handle(intent)

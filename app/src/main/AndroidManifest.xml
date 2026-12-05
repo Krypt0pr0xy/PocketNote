@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Update direkt aus der App (Einstellungen → Nach Updates suchen) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Kamera nur für den QR-Code beim Koppeln -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -37,6 +40,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- QR-Scanner (Kopplung): im Hoch- und Querformat -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme"
+            tools:replace="android:screenOrientation" />
 
         <!-- Build-Zeitpunkt für die Update-Prüfung (scripts/publish.sh setzt -PbuildId) -->
         <meta-data android:name="pocketnote.buildId" android:value="${buildId}" />

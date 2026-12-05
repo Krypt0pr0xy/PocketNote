@@ -48,9 +48,10 @@ fun main(args: Array<String>) {
         exitProcess(0)
     }
 
-    val store = Store(DesktopInfo.dataDir)
+    runCatching { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }  // Datei-Dialoge im Stil des Systems
+    val store = Store(DesktopInfo.dataDir, DesktopInfo.notesDir)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val state = AppState(store, scope, DesktopInfo.platform, DesktopInfo.exportDir)
+    val state = AppState(store, scope, DesktopInfo.platform, DesktopInfo.exportDir, watchFiles = true)
     state.start()
 
     application {
@@ -72,7 +73,7 @@ fun main(args: Array<String>) {
             CompositionLocalProvider(LocalBack provides back) {
                 AppTheme(dark = dark, style = state.settings.style) {
                     Main(state)
-                    UpdateCheck(auto = true)
+                    if (state.settings.autoUpdate) UpdateCheck(auto = true)
                 }
             }
         }

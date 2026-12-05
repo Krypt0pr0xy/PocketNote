@@ -25,6 +25,8 @@ class AppState(
     val platform: String,
     /** Zielordner für den Markdown-Export. */
     val exportDir: File,
+    /** PC: Ordner regelmässig auf Änderungen von aussen prüfen (z. B. Obsidian, Texteditor). */
+    private val watchFiles: Boolean = false,
     onNetStart: () -> Unit = {},
     onNetStop: () -> Unit = {},
 ) {
@@ -64,7 +66,18 @@ class AppState(
         }
     }
 
-    fun start() { if (settings.syncEnabled) sync.start() }
+    private var watchJob: kotlinx.coroutines.Job? = null
+
+    fun start() {
+        rescan()
+        if (settings.syncEnabled) sync.start()
+        if (watchFiles && watchJob == null) watchJob = scope.launch(Dispatchers.IO) {
+            while (true) { kotlinx.coroutines.delay(3000); runCatching { store.rescan() } }
+        }
+    }
+
+    /** Änderungen von aussen an den Markdown-Dateien übernehmen. */
+    fun rescan() { scope.launch(Dispatchers.IO) { runCatching { store.rescan() } } }
     fun stop() = sync.stop()
 
     fun refresh() {
@@ -78,13 +91,99 @@ class AppState(
     fun children(parent: String) = items.filter { it.kind == Kind.PAGE && it.parent == parent }
         .sortedWith(compareByDescending<Item> { it.pinned }.thenBy { it.order }.thenBy { it.created })
 
-    /** Seiten eines Notizbuchs als Baum (Seite, Tiefe). */
-    fun pageTree(notebook: String): List<Pair<Item, Int>> {
+    /** Seiten eines Notizbuchs als Baum (Seite, Tiefe). [respectCollapsed]: zugeklappte Unterseiten weglassen. */
+    fun pageTree(notebook: String, respectCollapsed: Boolean = false): List<Pair<Item, Int>> {
         val out = mutableListOf<Pair<Item, Int>>()
-        fun walk(p: String, d: Int) { if (d > 6) return; for (c in children(p)) { out += c to d; walk(c.id, d + 1) } }
+        fun walk(p: String, d: Int) {
+            if (d > 8) return
+            for (c in children(p)) { out += c to d; if (!respectCollapsed || c.id !in settings.collapsedPages) walk(c.id, d + 1) }
+        }
         walk(notebook, 0)
         return out
     }
+
+    fun hasChildren(id: String) = items.any { it.kind == Kind.PAGE && it.parent == id }
+
+    fun toggleCollapsed(id: String) {
+        val c = settings.collapsedPages
+        updateSettings(settings.copy(collapsedPages = if (id in c) c - id else c + id))
+    }
+
+    // ---------- Import / Export ----------
+
+    /**
+     * Markdown-Dateien übernehmen. Einzelne Dateien landen im aktuellen Notizbuch,
+     * ein Ordner wird zu einem neuen Notizbuch (Unterordner = Seiten mit Unterseiten).
+     */
+    fun importFiles(files: List<ImportFile>, folder: Boolean): Int {
+        if (files.isEmpty()) return 0
+        val new = mutableListOf<Item>()
+        val now = System.currentTimeMillis()
+        var order = 0.0
+        fun mk(kind: Kind, parent: String?, title: String, body: String = "") =
+            Item(UUID.randomUUID().toString(), kind, parent = parent, title = title, body = body, created = now + new.size, order = ++order).also { new += it }
+        val containers = HashMap<String, String>()   // "a/b" -> Seiten-ID
+        val root: String
+        val skip: Int
+        if (folder) { root = mk(Kind.NOTEBOOK, null, files.first().path.first()).id; skip = 1 }
+        else { root = notebookId ?: notebooks().firstOrNull()?.id ?: mk(Kind.NOTEBOOK, null, "Importiert").id; skip = 0 }
+        fun container(segs: List<String>): String {
+            if (segs.isEmpty()) return root
+            val key = segs.joinToString("/")
+            return containers.getOrPut(key) {
+                val parent = container(segs.dropLast(1))
+                // gibt es eine gleichnamige importierte Datei auf derselben Ebene? Dann diese als Elternseite
+                new.firstOrNull { it.parent == parent && it.title.equals(segs.last(), true) }?.id ?: mk(Kind.PAGE, parent, segs.last()).id
+            }
+        }
+        for (f in files.sortedBy { it.path.size }) {
+            val segs = f.path.drop(skip)
+            if (segs.isEmpty()) continue
+            val title = segs.last().replace(Regex("(?i)\\.(md|markdown|txt)$"), "")
+            val parent = container(segs.dropLast(1))
+            val key = (segs.dropLast(1) + title).joinToString("/")
+            val body = stripPocketHeader(f.content.replace("\r\n", "\n"))
+            val existing = containers[key]?.let { id -> new.firstOrNull { it.id == id } }
+            if (existing != null) new[new.indexOf(existing)] = existing.copy(body = body)
+            else containers[key] = mk(Kind.PAGE, parent, title, body).id
+        }
+        store.saveAll(new)
+        items = store.visible()
+        if (folder) notebookId = root
+        return new.count { it.kind == Kind.PAGE }
+    }
+
+    private fun stripPocketHeader(t: String): String {
+        if (!t.startsWith("---\n") || !t.contains("\nid:")) return t.trimEnd()
+        val end = t.indexOf("\n---\n", 3)
+        return if (end > 0) t.substring(end + 5).trimEnd() else t.trimEnd()
+    }
+
+    /** PDF einer Seite (mit Unterseiten) oder eines ganzen Notizbuchs. */
+    fun exportPdf(id: String): ByteArray {
+        val it = item(id) ?: return ByteArray(0)
+        val doc = app.pocketnote.export.PdfDoc()
+        if (it.kind == Kind.NOTEBOOK) {
+            var first = true
+            for ((p, _) in pageTree(it.id)) { doc.addPage(p.title, p.body, app.pocketnote.export.PdfDoc.metaLine(it.title, p.modified), !first); first = false }
+            if (first) doc.addPage(it.title, "")
+        } else {
+            doc.addPage(it.title, it.body, app.pocketnote.export.PdfDoc.metaLine(notebookOf(it)?.title, it.modified))
+            for ((p, _) in pageTree(it.id)) doc.addPage(p.title, p.body, app.pocketnote.export.PdfDoc.metaLine(notebookOf(it)?.title, p.modified), true)
+        }
+        return doc.bytes()
+    }
+
+    /** Seite als Markdown-Datei (ohne PocketNote-Kopf). */
+    fun exportMd(id: String): ByteArray {
+        val p = item(id) ?: return ByteArray(0)
+        val b = p.body
+        val text = if (b.trimStart().startsWith("# ")) b else "# ${p.title}\n\n$b"
+        return text.toByteArray()
+    }
+
+    fun fileName(id: String, ext: String) = (item(id)?.title?.ifBlank { "Ohne Titel" } ?: "Notiz").let { Store.safeName(it) } + ".$ext"
+
 
     fun notebookOf(page: Item?): Item? {
         var cur = page; var n = 0
@@ -155,7 +254,7 @@ class AppState(
         val ids = mutableSetOf(id)
         var grew = true
         while (grew) { grew = false; for (i in all) if (i.parent in ids && ids.add(i.id)) grew = true }
-        for (i in all.filter { it.id in ids }) store.save(i.copy(deleted = true, body = "", title = i.title))
+        store.saveAll(all.filter { it.id in ids }.map { it.copy(deleted = true, body = "") })
         items = store.visible()
         if (pageId in ids) pageId = null
         if (notebookId in ids) notebookId = notebooks().firstOrNull()?.id
@@ -196,7 +295,22 @@ class AppState(
         }
     }
 
-    /** Alle Seiten als Markdown-Dateien (Ordner pro Notizbuch), z. B. für Obsidian. */
+    /** Beitritt per gescanntem QR-Code: alle Adressen des anderen Geräts der Reihe nach versuchen. */
+    fun joinQr(info: app.pocketnote.ui.PairQr.Info, done: (String?) -> Unit) {
+        scope.launch {
+            var err: String? = "Gerät nicht erreichbar (gleiches WLAN?)"
+            for (h in info.hosts) {
+                val r = runCatching { sync.join(h, info.port, info.code) }
+                if (r.isSuccess) { err = null; break }
+                val m = r.exceptionOrNull()?.message
+                if (m != null && !m.contains("connect", true) && !m.contains("timed out", true) && !m.contains("unreachable", true)) { err = m; break }
+            }
+            refresh()
+            done(err)
+        }
+    }
+
+    /** Alle Seiten als Markdown-Dateien (Ordner pro Notizbuch), z. B. für Obsidian. Veraltet: der Notizen-Ordner ist schon lesbar. */
     fun exportMarkdown(done: (String) -> Unit) {
         scope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -219,5 +333,5 @@ class AppState(
         }
     }
 
-    private fun fileName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "_" }
+    private fun fileName(s: String): String = s.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "_" }
 }

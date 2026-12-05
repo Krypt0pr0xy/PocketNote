@@ -56,6 +56,10 @@ import app.pocketnote.crypto.Crypto
 import app.pocketnote.sync.Discovery
 import app.pocketnote.sync.PairOffer
 import app.pocketnote.sync.SyncService
+import app.pocketnote.rememberQrScanner
+import app.pocketnote.ui.icons.QrCode2
+import app.pocketnote.ui.icons.QrCodeScanner
+import androidx.compose.foundation.layout.size
 import kotlinx.coroutines.delay
 import java.util.Base64
 
@@ -120,20 +124,36 @@ fun SyncScreen(a: AppState, bottomBar: @Composable () -> Unit) {
                 if (code != null) {
                     Card(colors = CardDefaults.cardColors(containerColor = cs.secondaryContainer), shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Kopplungscode", style = MaterialTheme.typography.labelLarge)
+                            Text("Mit dem Handy scannen", style = MaterialTheme.typography.labelLarge)
+                            QrCode(PairQr.encode(code, st.tcpPort, Discovery.localAddresses(), a.device.name), 210.dp, Modifier.padding(vertical = 10.dp))
+                            Text("oder Code eingeben", style = MaterialTheme.typography.labelLarge)
                             Text(code.chunked(4).joinToString(" "), fontSize = 40.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = cs.primary)
                             val left = ((st.pairingExpires - now) / 1000).coerceAtLeast(0)
-                            Hint("Auf dem neuen Gerät unter Sync → Mit meinem Tresor verbinden eingeben · noch ${left / 60}:${"%02d".format(left % 60)}")
+                            Hint("Auf dem neuen Gerät: Sync → Mit meinem Tresor verbinden · noch ${left / 60}:${"%02d".format(left % 60)}")
                             TextButton(onClick = { a.sync.stopPairing() }) { Text("Abbrechen") }
                         }
                     }
                 } else {
-                    Hint("Zeigt einen 8-stelligen Code. Das neue Gerät erhält damit deinen Tresorschlüssel (per SRP-Verfahren, der Code selbst wird nie übertragen).")
-                    Button(onClick = { if (!a.settings.syncEnabled) a.updateSettings(a.settings.copy(syncEnabled = true)); a.sync.startPairing() }) { Text("Kopplungscode anzeigen") }
+                    Hint("Zeigt einen QR-Code und einen 8-stelligen Code. Das neue Gerät erhält damit deinen Tresorschlüssel (SRP-Verfahren: der Code selbst wird nie übertragen).")
+                    Button(onClick = { if (!a.settings.syncEnabled) a.updateSettings(a.settings.copy(syncEnabled = true)); a.sync.startPairing() }) {
+                        Icon(Icons.Rounded.QrCode2, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Kopplungscode anzeigen")
+                    }
                 }
 
                 Header("Mit meinem Tresor verbinden", Modifier.padding(top = 8.dp))
                 Hint("Auf einem neuen Gerät: verbindet es mit dem Tresor deines anderen Geräts. Notizen auf diesem Gerät bleiben erhalten und werden übernommen.")
+                val scanner = rememberQrScanner()
+                var qrBusy by remember { mutableStateOf(false) }
+                if (scanner != null) Button(enabled = !qrBusy, onClick = {
+                    scanner { txt ->
+                        val info = PairQr.decode(txt)
+                        if (info == null) a.message = "Kein PocketNote-Kopplungscode"
+                        else { qrBusy = true; a.message = "Verbinde mit „${info.name}“ …"; a.joinQr(info) { e -> qrBusy = false; a.message = e ?: "Verbunden. Notizen werden abgeglichen." } }
+                    }
+                }) {
+                    if (qrBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.onPrimary) else Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp)); Text("QR-Code scannen")
+                }
                 if (st.offers.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (st.running) { CircularProgressIndicator(Modifier.padding(end = 10.dp).width(18.dp), strokeWidth = 2.dp) }

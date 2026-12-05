@@ -26,6 +26,10 @@ object DesktopInfo {
     /** Hier legt das Update die neue JAR ab; der Start bevorzugt sie, wenn sie neuer ist. */
     val updateJar = File(dataDir, "app/PocketNote.jar")
 
+    /** Notizen lesbar als Markdown: Dokumente/PocketNote (änderbar mit -Dpocketnote.notes=…). */
+    val notesDir: File = System.getProperty("pocketnote.notes")?.let { File(it) }
+        ?: File(System.getProperty("user.home")).let { h -> File(File(h, "Documents").takeIf { it.isDirectory } ?: h, "PocketNote") }
+
     val exportDir: File = File(System.getProperty("user.home")).let { h -> File(h, "Documents").takeIf { it.isDirectory } ?: h }
 
     fun readJarVersion(f: File): Pair<Long, Long>? = runCatching {

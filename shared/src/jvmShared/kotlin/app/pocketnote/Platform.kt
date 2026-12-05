@@ -16,3 +16,24 @@ expect fun appVersion(): String
  */
 @Composable
 expect fun UpdateCheck(auto: Boolean)
+
+/** Eine zu importierende Datei: [path] = Ordner-Teile + Dateiname (ohne gemeinsamen Basisordner). */
+class ImportFile(val path: List<String>, val content: String)
+
+/** Dateien öffnen/speichern über den System-Dialog. */
+interface FileActions {
+    /** Markdown-/Textdateien wählen ([folder]: einen ganzen Ordner). */
+    fun pickImport(folder: Boolean, onResult: (List<ImportFile>) -> Unit)
+    /** Speichern unter …; [onDone] bekommt den Ort oder null (abgebrochen). */
+    fun save(name: String, mime: String, data: ByteArray, onDone: (String?) -> Unit)
+    /** Ordner im Dateimanager öffnen (nur PC). */
+    val canOpenFolder: Boolean
+    fun openFolder(dir: java.io.File) {}
+}
+
+@Composable
+expect fun rememberFileActions(): FileActions
+
+/** QR-Code mit der Kamera scannen (Android); null, wenn das Gerät das nicht kann. */
+@Composable
+expect fun rememberQrScanner(): ((onResult: (String) -> Unit) -> Unit)?
