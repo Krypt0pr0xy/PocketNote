@@ -41,7 +41,7 @@ for os in windows linux; do
   cp packaging/LIESMICH.txt "$P/"
   cp docs/icon.png "$P/pocketnote.png" 2>/dev/null || true
 done
-(cd "$TMP/pkg-windows" && zip -q -9 -r "$OUT/PocketNote-Windows.zip" PocketNote)
+(cd "$TMP/pkg-windows" && python3 -m zipfile -c "$OUT/PocketNote-Windows.zip" PocketNote)
 (cd "$TMP/pkg-linux" && tar -czf "$OUT/PocketNote-Linux.tar.gz" PocketNote)
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
