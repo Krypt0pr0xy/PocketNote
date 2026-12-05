@@ -18,8 +18,8 @@ VIAddVersionKey "LegalCopyright" "PocketNote"
 !define MUI_ICON "${SRC}\pocketnote.ico"
 !define MUI_UNICON "${SRC}\pocketnote.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\runtime\bin\javaw.exe"
-!define MUI_FINISHPAGE_RUN_PARAMETERS '-jar "$INSTDIR\lib\PocketNote.jar"'
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION StartApp
 !define MUI_FINISHPAGE_RUN_TEXT "PocketNote jetzt starten"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -27,6 +27,10 @@ VIAddVersionKey "LegalCopyright" "PocketNote"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "German"
+
+Function StartApp
+  ExecShell "" "$SMPROGRAMS\PocketNote.lnk"
+FunctionEnd
 
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\PocketNote"
 
