@@ -18,21 +18,17 @@ object DesktopUpdater {
     data class Release(val versionCode: Long, val buildId: Long, val versionName: String, val commit: String, val sha256: String, val url: String)
 
     suspend fun check(): Release? = withContext(Dispatchers.IO) {
-        val c = URL("$VERSION_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000; c.readTimeout = 10_000; c.useCaches = false
-        try {
-            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            val j = Json.parseToJsonElement(c.inputStream.bufferedReader().readText()).jsonObject
-            val d = j["desktop"]?.jsonObject?.get(DesktopInfo.os)?.jsonObject ?: error("Keine PC-Version für ${DesktopInfo.platform}")
-            val r = Release(
-                j["versionCode"]!!.jsonPrimitive.longOrNull ?: 0, j["buildId"]?.jsonPrimitive?.longOrNull ?: 0,
-                j["versionName"]!!.jsonPrimitive.content, j["commit"]?.jsonPrimitive?.content ?: "",
-                d["sha256"]?.jsonPrimitive?.content ?: "", d["url"]!!.jsonPrimitive.content,
-            )
-            if (!r.url.startsWith("https://")) error("bad url")
-            val newer = r.versionCode > DesktopInfo.versionCode || (r.versionCode == DesktopInfo.versionCode && r.buildId > DesktopInfo.buildId)
-            if (newer) r else null
-        } finally { c.disconnect() }
+        val j = Json.parseToJsonElement(UpdateSig.fetchVerified(VERSION_URL)).jsonObject
+        val d = j["desktop"]?.jsonObject?.get(DesktopInfo.os)?.jsonObject ?: error("Keine PC-Version für ${DesktopInfo.platform}")
+        val r = Release(
+            j["versionCode"]!!.jsonPrimitive.longOrNull ?: 0, j["buildId"]?.jsonPrimitive?.longOrNull ?: 0,
+            j["versionName"]!!.jsonPrimitive.content, j["commit"]?.jsonPrimitive?.content ?: "",
+            d["sha256"]?.jsonPrimitive?.content ?: "", d["url"]!!.jsonPrimitive.content,
+        )
+        if (!r.url.startsWith("https://")) error("bad url")
+        if (r.sha256.length != 64) error("Update ohne Prüfsumme")
+        val newer = r.versionCode > DesktopInfo.versionCode || (r.versionCode == DesktopInfo.versionCode && r.buildId > DesktopInfo.buildId)
+        if (newer) r else null
     }
 
     suspend fun download(r: Release, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
@@ -69,7 +65,7 @@ object DesktopUpdater {
             }
         } finally { c.disconnect() }
         val sha = md.digest().joinToString("") { "%02x".format(it) }
-        if (r.sha256.isNotEmpty() && !sha.equals(r.sha256, ignoreCase = true)) { part.delete(); error("SHA-256 stimmt nicht") }
+        if (!sha.equals(r.sha256, ignoreCase = true)) { part.delete(); error("SHA-256 stimmt nicht") }
         out.delete()
         if (!part.renameTo(out)) error("Konnte Update nicht speichern")
         out

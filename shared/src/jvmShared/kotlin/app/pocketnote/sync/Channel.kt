@@ -26,14 +26,16 @@ open class Framed(val socket: Socket) : AutoCloseable {
 }
 
 /**
- * Verschlüsselter Kanal zwischen zwei Geräten desselben Tresors.
+ * Verschlüsselter Kanal zwischen zwei Geräten desselben Tresors (Protokoll v2, hybrid post-quanten-sicher).
  *
- * Handshake (ähnlich Noise NNpsk / Reticulum-Links): beide Seiten schicken einen frischen
- * X25519-Schlüssel und eine Zufallszahl. Aus dem gemeinsamen X25519-Geheimnis UND dem Tresorschlüssel
- * werden mit HKDF die Sitzungsschlüssel abgeleitet. Danach beweist jede Seite mit einem HMAC über das
- * gesamte Protokoll, dass sie den Tresorschlüssel kennt. Ein Gerät einer anderen Person (anderer
- * Schlüssel) scheitert hier und es wird nichts übertragen. Jede Sitzung hat neue Schlüssel
- * (Forward Secrecy); alle Daten danach sind mit AES-256-GCM verschlüsselt und authentisiert.
+ * Handshake: der Initiator schickt einen frischen X25519-Schlüssel, eine Zufallszahl und einen frischen
+ * ML-KEM-768-Schlüssel; der Antwortende schickt seinen X25519-Schlüssel, eine Zufallszahl und ein
+ * ML-KEM-Chiffrat. Die Sitzungsschlüssel werden mit HKDF aus Tresorschlüssel ‖ X25519-Geheimnis ‖
+ * ML-KEM-Geheimnis abgeleitet (Salt = Hash des gesamten Protokolls). Ein Angreifer müsste also den
+ * 256-Bit-Tresorschlüssel kennen UND X25519 UND ML-KEM brechen. Danach beweist zuerst der Initiator,
+ * dann der Antwortende per HMAC, dass er den Tresorschlüssel kennt; ein fremdes Gerät scheitert hier.
+ * Jede Sitzung hat neue Schlüssel (Forward Secrecy, auch gegen Quantenrechner); alle Daten danach sind
+ * mit AES-256-GCM (Zähler-Nonces, Replay/Reihenfolge geschützt) verschlüsselt und authentisiert.
  */
 class SecureChannel private constructor(private val f: Framed, private val txKey: ByteArray, private val rxKey: ByteArray) : AutoCloseable {
     val socket: Socket get() = f.socket
@@ -52,23 +54,51 @@ class SecureChannel private constructor(private val f: Framed, private val txKey
     fun recvText() = String(recv())
 
     class AuthException : IOException("Gerät gehört nicht zum selben Tresor")
+    class ProtocolException(msg: String) : IOException(msg)
 
     companion object {
-        val MAGIC = "PNOTE-SYNC-1".toByteArray()
+        val MAGIC = "PNOTE-SYNC-2".toByteArray()
+        private val OLD_MAGIC = "PNOTE-SYNC-1".toByteArray()
+        val INIT_LEN = MAGIC.size + 32 + 16 + Crypto.KEM_PK
+        val RESP_LEN = MAGIC.size + 32 + 16 + Crypto.KEM_CT
+        /** Größte erlaubte erste Nachricht (vor jeder Authentisierung). */
+        const val FIRST_MAX = 4096
+
+        fun isOldProtocol(first: ByteArray) = first.size >= OLD_MAGIC.size && first.copyOf(OLD_MAGIC.size).contentEquals(OLD_MAGIC)
+
+        private fun hasMagic(b: ByteArray, len: Int) = b.size == len && b.copyOf(MAGIC.size).contentEquals(MAGIC)
 
         /** [initiator]: wir haben die Verbindung aufgebaut. [f]/[first]: bereits gelesene erste Nachricht (Antwortender). */
         fun handshake(socket: Socket, vaultKey: ByteArray, initiator: Boolean, f: Framed = Framed(socket), first: ByteArray? = null): SecureChannel {
+            require(vaultKey.size == 32)
             socket.soTimeout = 15_000
             val eph = Crypto.x25519()
             val myNonce = Crypto.random(16)
-            val mine = MAGIC + eph.pub + myNonce
-            val theirs: ByteArray
-            if (initiator) { f.sendRaw(mine); theirs = f.recvRaw(256) } else { theirs = first ?: f.recvRaw(256); f.sendRaw(mine) }
-            if (theirs.size != MAGIC.size + 48 || !theirs.copyOf(MAGIC.size).contentEquals(MAGIC)) throw IOException("kein PocketNote-Gerät")
-            val theirPub = theirs.copyOfRange(MAGIC.size, MAGIC.size + 32)
-            val transcript = if (initiator) mine + theirs else theirs + mine
-            val shared = eph.agree(theirPub)
-            val okm = Crypto.hkdf(shared, Crypto.sha256(vaultKey, transcript), "pocketnote session v1", 128)
+            val initMsg: ByteArray; val respMsg: ByteArray
+            val xShared: ByteArray; val kemShared: ByteArray
+            if (initiator) {
+                val kem = Crypto.mlkem()
+                initMsg = MAGIC + eph.pub + myNonce + kem.pub
+                f.sendRaw(initMsg)
+                respMsg = f.recvRaw(FIRST_MAX)
+                if (!hasMagic(respMsg, RESP_LEN)) throw if (isOldProtocol(respMsg)) ProtocolException("Anderes Gerät hat eine alte Version – bitte aktualisieren") else ProtocolException("kein PocketNote-Gerät")
+                var o = MAGIC.size
+                xShared = eph.agree(respMsg.copyOfRange(o, o + 32)); o += 48
+                kemShared = kem.decaps(respMsg.copyOfRange(o, o + Crypto.KEM_CT))
+            } else {
+                initMsg = first ?: f.recvRaw(FIRST_MAX)
+                if (!hasMagic(initMsg, INIT_LEN)) throw if (isOldProtocol(initMsg)) ProtocolException("Anderes Gerät hat eine alte Version – bitte aktualisieren") else ProtocolException("kein PocketNote-Gerät")
+                var o = MAGIC.size
+                xShared = eph.agree(initMsg.copyOfRange(o, o + 32)); o += 48
+                val (ct, ss) = Crypto.encaps(initMsg.copyOfRange(o, o + Crypto.KEM_PK))
+                kemShared = ss
+                respMsg = MAGIC + eph.pub + myNonce + ct
+                f.sendRaw(respMsg)
+            }
+            // Kleine Ordnung / Null-Geheimnis (manipulierte X25519-Schlüssel) ablehnen
+            if (xShared.all { it == 0.toByte() }) throw ProtocolException("ungültiger Schlüssel")
+            val transcript = Crypto.sha256(initMsg, respMsg)
+            val okm = Crypto.hkdf(vaultKey + xShared + kemShared, transcript, "pocketnote session v2", 128)
             val kI = okm.copyOfRange(0, 32); val kR = okm.copyOfRange(32, 64)
             val cI = okm.copyOfRange(64, 96); val cR = okm.copyOfRange(96, 128)
             val myProof = Crypto.hmac(if (initiator) cI else cR, transcript)

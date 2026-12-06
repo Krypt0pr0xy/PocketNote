@@ -6,6 +6,15 @@ import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.params.HKDFParameters
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMExtractor
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMGenerator
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyGenerationParameters
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyPairGenerator
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -13,7 +22,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** Kryptografische Bausteine: X25519, HKDF-SHA256, HMAC-SHA256, AES-256-GCM. */
+/** Kryptografische Bausteine: X25519, ML-KEM-768 (Post-Quanten), HKDF-SHA256, HMAC-SHA256, AES-256-GCM, Ed25519-Prüfung. */
 object Crypto {
     val rnd = SecureRandom()
 
@@ -41,6 +50,37 @@ object Crypto {
     }
 
     fun x25519() = KeyPair(X25519PrivateKeyParameters(rnd))
+
+    // ---------- ML-KEM-768 (FIPS 203, Post-Quanten-Schlüsselkapselung) ----------
+    const val KEM_PK = 1184
+    const val KEM_CT = 1088
+
+    class KemPair(private val priv: MLKEMPrivateKeyParameters, val pub: ByteArray) {
+        fun decaps(ct: ByteArray): ByteArray {
+            require(ct.size == KEM_CT) { "bad ciphertext" }
+            return MLKEMExtractor(priv).extractSecret(ct)
+        }
+    }
+
+    fun mlkem(): KemPair {
+        val g = MLKEMKeyPairGenerator(); g.init(MLKEMKeyGenerationParameters(rnd, MLKEMParameters.ml_kem_768))
+        val kp = g.generateKeyPair()
+        return KemPair(kp.private as MLKEMPrivateKeyParameters, (kp.public as MLKEMPublicKeyParameters).encoded)
+    }
+
+    /** Kapselt ein frisches Geheimnis für [pub]: (Chiffrat, gemeinsames Geheimnis). */
+    fun encaps(pub: ByteArray): Pair<ByteArray, ByteArray> {
+        require(pub.size == KEM_PK) { "bad kem key" }
+        val e = MLKEMGenerator(rnd).generateEncapsulated(MLKEMPublicKeyParameters(MLKEMParameters.ml_kem_768, pub))
+        return e.encapsulation to e.secret
+    }
+
+    /** Ed25519-Signatur prüfen (Updates). */
+    fun verifyEd25519(pub: ByteArray, msg: ByteArray, sig: ByteArray): Boolean = runCatching {
+        if (pub.size != 32 || sig.size != 64) return false
+        val v = Ed25519Signer(); v.init(false, Ed25519PublicKeyParameters(pub, 0)); v.update(msg, 0, msg.size)
+        v.verifySignature(sig)
+    }.getOrDefault(false)
 
     fun seal(key: ByteArray, nonce: ByteArray, plain: ByteArray, aad: ByteArray? = null): ByteArray =
         Cipher.getInstance("AES/GCM/NoPadding").run {

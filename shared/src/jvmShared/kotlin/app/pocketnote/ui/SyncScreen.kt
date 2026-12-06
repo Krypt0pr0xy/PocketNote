@@ -73,6 +73,7 @@ fun SyncScreen(a: AppState, bottomBar: @Composable () -> Unit) {
     var joinOffer by remember { mutableStateOf<PairOffer?>(null) }
     var joinManual by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
+    var rotate by remember { mutableStateOf(false) }
     var enterKey by remember { mutableStateOf(false) }
     var renameVault by remember { mutableStateOf(false) }
 
@@ -125,7 +126,7 @@ fun SyncScreen(a: AppState, bottomBar: @Composable () -> Unit) {
                     Card(colors = CardDefaults.cardColors(containerColor = cs.secondaryContainer), shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Mit dem Handy scannen", style = MaterialTheme.typography.labelLarge)
-                            QrCode(PairQr.encode(code, st.tcpPort, Discovery.localAddresses(), a.device.name), 210.dp, Modifier.padding(vertical = 10.dp))
+                            QrCode(PairQr.encode(code, st.tcpPort, Discovery.localAddresses(), a.device.name, st.pairingSecret), 210.dp, Modifier.padding(vertical = 10.dp))
                             Text("oder Code eingeben", style = MaterialTheme.typography.labelLarge)
                             Text(code.chunked(4).joinToString(" "), fontSize = 40.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = cs.primary)
                             val left = ((st.pairingExpires - now) / 1000).coerceAtLeast(0)
@@ -204,13 +205,18 @@ fun SyncScreen(a: AppState, bottomBar: @Composable () -> Unit) {
                 // ---- Schlüssel ----
                 Header("Tresorschlüssel", Modifier.padding(top = 8.dp))
                 Hint("Damit kann ein Gerät auch ohne Kopplungscode beitreten. Wie ein Passwort behandeln: Wer ihn kennt, kann deine Notizen synchronisieren.")
-                TextButton(onClick = { showKey = true }) { Text("Schlüssel anzeigen") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { showKey = true }) { Text("Schlüssel anzeigen") }
+                    TextButton(onClick = { rotate = true }) { Text("Neuen Schlüssel erzeugen …", color = cs.error) }
+                }
 
                 Header("Sicherheit", Modifier.padding(top = 8.dp))
                 Hint(
                     "• Kein Server: Notizen liegen nur auf deinen Geräten.\n" +
-                        "• Geräte finden sich per Ankündigung im lokalen Netz (ähnlich Reticulum). Nur Geräte mit deinem Tresorschlüssel können sie prüfen.\n" +
-                        "• Jede Verbindung: X25519-Schlüsseltausch + Tresorschlüssel → HKDF → AES-256-GCM. Ein fremdes Gerät scheitert schon beim Handshake.\n" +
+                        "• Geräte finden sich per verschlüsselter Ankündigung im lokalen Netz (ähnlich Reticulum). Fremde sehen nur Zufallsbytes.\n" +
+                        "• Jede Verbindung: hybrider Schlüsseltausch X25519 + ML-KEM-768 (post-quanten-sicher) + Tresorschlüssel → HKDF → AES-256-GCM. Ein fremdes Gerät scheitert schon beim Handshake.\n" +
+                        "• Kopplung: SRP-6a + ML-KEM-768, per QR-Code zusätzlich mit einem 256-Bit-Geheimnis. Max. 3 Versuche.\n" +
+                        "• Nur lokale Netze, Verbindungslimits, Sperre nach Fehlversuchen; Updates sind signiert (Ed25519).\n" +
                         "• Gleichzeitige Änderungen auf zwei Geräten gehen nicht verloren: es entsteht eine Konfliktkopie.",
                     Modifier.padding(bottom = 24.dp),
                 )
@@ -221,6 +227,13 @@ fun SyncScreen(a: AppState, bottomBar: @Composable () -> Unit) {
     joinOffer?.let { o -> JoinDialog(a, o.name, o.host, o.port) { joinOffer = null } }
     if (joinManual) ManualJoinDialog(a) { joinManual = false }
     if (renameVault) TextDialog("Tresor umbenennen", a.vault?.name ?: "", onDismiss = { renameVault = false }) { a.renameVault(it) }
+    if (rotate) AlertDialog(
+        onDismissRequest = { rotate = false },
+        title = { Text("Neuen Tresorschlüssel erzeugen?") },
+        text = { Hint("Für den Fall, dass ein Gerät verloren ging oder der Schlüssel bekannt wurde: Alle anderen Geräte können danach nicht mehr synchronisieren. Deine eigenen Geräte koppelst du anschliessend neu. Notizen bleiben erhalten.") },
+        confirmButton = { TextButton(onClick = { rotate = false; a.rotateVault() }) { Text("Erzeugen", color = cs.error) } },
+        dismissButton = { TextButton(onClick = { rotate = false }) { Text("Abbrechen") } },
+    )
     if (showKey) {
         val key = a.vault?.let { Crypto.recoveryCode(Base64.getDecoder().decode(it.key)) } ?: ""
         AlertDialog(

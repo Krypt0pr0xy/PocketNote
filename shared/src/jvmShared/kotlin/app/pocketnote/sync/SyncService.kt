@@ -27,6 +27,7 @@ import java.net.SocketTimeoutException
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 
 /** Gerät im Kopplungsmodus, gefunden im Netz. */
 data class PairOffer(val deviceId: String, val name: String, val host: String, val port: Int, val seen: Long)
@@ -38,6 +39,8 @@ data class SyncStatus(
     val syncing: Set<String> = emptySet(),
     val lastError: String? = null,
     val pairingCode: String? = null,
+    /** QR-Geheimnis der aktiven Einladung (Base64url), nur für den QR-Code. */
+    val pairingSecret: String? = null,
     val pairingExpires: Long = 0,
     val offers: List<PairOffer> = emptyList(),
     val tcpPort: Int = 0,
@@ -47,12 +50,15 @@ data class SyncStatus(
 
 /**
  * Peer-to-peer-Synchronisation im lokalen Netz, ohne Server.
- * 1. Jedes Gerät kündigt sich alle paar Sekunden per UDP-Broadcast an (HMAC mit Tresorschlüssel).
+ * 1. Jedes Gerät kündigt sich alle paar Sekunden per UDP-Broadcast an (mit dem Tresorschlüssel verschlüsselt).
  * 2. Erkennt ein Gerät eine gültige Ankündigung eines eigenen Geräts mit anderem Notizenstand,
- *    baut es eine TCP-Verbindung auf: Handshake ([SecureChannel]) + verschlüsselter Abgleich.
+ *    baut es eine TCP-Verbindung auf: Handshake ([SecureChannel], hybrid X25519 + ML-KEM) + verschlüsselter Abgleich.
  * 3. Abgleich über Versionsvektoren: jede Seite schickt nur, was der anderen fehlt.
- * Geräte anderer Personen (anderer Tresor) werden ignoriert: ihre Ankündigungen lassen sich nicht prüfen
+ * Geräte anderer Personen (anderer Tresor) werden ignoriert: ihre Ankündigungen lassen sich nicht entschlüsseln
  * und ihr Handshake scheitert.
+ * Schutz gegen Missbrauch: nur lokale/private Adressen (oder eingetragene Adressen), höchstens
+ * [MAX_CONN] gleichzeitige Verbindungen, Sperre einer Adresse nach fehlgeschlagenem Handshake,
+ * Prüfung aller empfangenen Einträge.
  */
 class SyncService(
     private val store: Store,
@@ -71,6 +77,15 @@ class SyncService(
     private val io = Executors.newCachedThreadPool { r -> Thread(r, "pocketnote-sync").apply { isDaemon = true } }
     private val busy = ConcurrentHashMap.newKeySet<String>()
     private val backoff = ConcurrentHashMap<String, Long>()
+    private val connSlots = Semaphore(MAX_CONN)
+    private val perIp = ConcurrentHashMap<String, Int>()
+    private val blocked = ConcurrentHashMap<String, Long>()
+    /** Letzte Zeit (ms) je Gerät aus Ankündigungen: ältere/wiederholte Pakete verwerfen. */
+    private val lastAnnounce = ConcurrentHashMap<String, Long>()
+    /** Zuletzt angekündigte Adresse je Gerät (erst nach erfolgreichem Abgleich dauerhaft gespeichert). */
+    private val announced = ConcurrentHashMap<String, String>()
+    @Volatile private var manualAddrs: Set<InetAddress> = emptySet()
+    @Volatile private var manualResolvedAt = 0L
     @Volatile private var offer: Pairing.Offer? = null
     @Volatile private var stateHash: ByteArray = ByteArray(32)
     @Volatile private var stateDirty = true
@@ -140,15 +155,16 @@ class SyncService(
         val key = vaultKey()
         val disc = key?.let { Discovery.discoveryKey(it) }
         val o = offer
-        val pairing = o != null && System.currentTimeMillis() < o.expires && o.failures < 3
-        if (o != null && !pairing) { offer = null; _status.update { it.copy(pairingCode = null) } }
-        if (disc == null && !pairing) return
-        val pkt = Discovery.encode(store.device.id, server?.localPort ?: 0, disc, pairing, store.device.name, currentState())
-        for (t in Discovery.broadcastTargets()) runCatching { u.send(DatagramPacket(pkt, pkt.size, t, Discovery.UDP_PORT)) }
-        for (p in store.settings.manualPeers) runCatching {
-            val (h, _) = splitHost(p)
-            u.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(h), Discovery.UDP_PORT))
-        }
+        val pairing = o != null && o.active()
+        if (o != null && !pairing) { offer = null; _status.update { it.copy(pairingCode = null, pairingSecret = null) } }
+        val port = server?.localPort ?: 0
+        val pkts = listOfNotNull(
+            disc?.let { Discovery.encodeMember(store.device.id, port, it, currentState()) },
+            if (pairing) Discovery.encodePairing(o!!.offerId, port, store.device.name) else null,
+        )
+        if (pkts.isEmpty()) return
+        val targets = Discovery.broadcastTargets() + manualAddresses()
+        for (pkt in pkts) for (t in targets) runCatching { u.send(DatagramPacket(pkt, pkt.size, t, Discovery.UDP_PORT)) }
     }
 
     private fun pruneOnline() {
@@ -158,54 +174,100 @@ class SyncService(
                 online = s.online.filterValues { now - it < 15_000 },
                 offers = s.offers.filter { now - it.seen < 10_000 },
                 pairingCode = if (offer == null) null else s.pairingCode,
+                pairingSecret = if (offer == null) null else s.pairingSecret,
             )
         }
     }
+
+    /** Aufgelöste Adressen der eingetragenen Geräte (dürfen auch außerhalb privater Netze liegen). */
+    private fun manualAddresses(): Set<InetAddress> {
+        val now = System.currentTimeMillis()
+        if (now - manualResolvedAt > 60_000) {
+            manualResolvedAt = now
+            manualAddrs = store.settings.manualPeers.mapNotNull { p -> runCatching { InetAddress.getAllByName(splitHost(p).first).toList() }.getOrNull() }.flatten().toSet()
+        }
+        return manualAddrs
+    }
+
+    /** Darf diese Adresse mit uns sprechen? */
+    private fun allowed(a: InetAddress): Boolean = Discovery.isLocal(a) || a in manualAddresses()
 
     private fun receiveLoop(u: DatagramSocket) {
         val buf = ByteArray(2048)
         while (!u.isClosed) {
             val p = DatagramPacket(buf, buf.size)
             try { u.receive(p) } catch (_: SocketTimeoutException) { continue } catch (_: Exception) { break }
-            val a = Discovery.decode(buf, p.length) ?: continue
-            if (a.deviceId == store.device.id) continue
-            val host = p.address.hostAddress ?: continue
-            if (a.pairing && a.name.isNotEmpty()) {
-                val o = PairOffer(a.deviceId, a.name, host, a.port, System.currentTimeMillis())
-                _status.update { s -> s.copy(offers = s.offers.filter { it.deviceId != a.deviceId } + o) }
-            }
-            val key = vaultKey() ?: continue
-            val disc = Discovery.discoveryKey(key)
-            if (!Discovery.verify(a, disc)) continue          // fremdes Gerät oder andere Person: ignorieren
-            val now = System.currentTimeMillis()
-            _status.update { s -> s.copy(online = s.online + (a.deviceId to now)) }
-            store.updatePeer(a.deviceId) { it.copy(lastSeen = now, address = "$host:${a.port}") }
-            if (!store.settings.syncEnabled) continue
-            val same = Crypto.eq(a.state, Discovery.stateTag(disc, currentState()))
-            // Nur das Gerät mit der kleineren ID baut die Verbindung auf (sonst doppelt)
-            if (!same && store.device.id < a.deviceId) syncAsync(host, a.port, a.deviceId)
+            runCatching { onPacket(p, buf) }
         }
+    }
+
+    private fun onPacket(p: DatagramPacket, buf: ByteArray) {
+        if (!allowed(p.address)) return
+        val host = p.address.hostAddress ?: return
+        val disc = vaultKey()?.let { Discovery.discoveryKey(it) }
+        val a = Discovery.decode(buf, p.length, disc) ?: return     // fremder Tresor / gefälscht: verwerfen
+        if (a.port !in 1..65535) return
+        if (a.pairing) {
+            if (a.deviceId == offer?.offerId) return
+            val o = PairOffer(a.deviceId, a.name, host, a.port, System.currentTimeMillis())
+            _status.update { s -> s.copy(offers = (s.offers.filter { it.deviceId != a.deviceId } + o).takeLast(10)) }
+            return
+        }
+        if (disc == null || a.deviceId == store.device.id) return
+        // Wiederholte oder alte Pakete verwerfen (Zeit muss pro Gerät streng steigen)
+        val prev = lastAnnounce[a.deviceId] ?: 0L
+        if (a.ts <= prev) return
+        if (lastAnnounce.size > 256 && prev == 0L) return
+        lastAnnounce[a.deviceId] = a.ts
+        val now = System.currentTimeMillis()
+        announced[a.deviceId] = "$host:${a.port}"
+        _status.update { s -> s.copy(online = s.online + (a.deviceId to now)) }
+        if (store.peers.containsKey(a.deviceId)) store.updatePeer(a.deviceId) { it.copy(lastSeen = now) }
+        if (!store.settings.syncEnabled) return
+        val same = Crypto.eq(a.state, Discovery.stateTag(disc, currentState()))
+        // Nur das Gerät mit der kleineren ID baut die Verbindung auf (sonst doppelt)
+        if (!same && store.device.id < a.deviceId) syncAsync(host, a.port, a.deviceId)
     }
 
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val c = try { s.accept() } catch (_: Exception) { break }
-            io.execute { runCatching { handleIncoming(c) }.onFailure { e -> if (e is SecureChannel.AuthException) Unit }; runCatching { c.close() } }
+            val addr = c.inetAddress
+            val ip = addr.hostAddress ?: ""
+            val now = System.currentTimeMillis()
+            if (!allowed(addr) || (blocked[ip] ?: 0) > now || !connSlots.tryAcquire()) { runCatching { c.close() }; continue }
+            if (perIp.merge(ip, 1, Int::plus)!! > MAX_CONN_PER_IP) { perIp.merge(ip, -1, Int::plus); connSlots.release(); runCatching { c.close() }; continue }
+            io.execute {
+                try {
+                    handleIncoming(c)
+                } catch (e: Exception) {
+                    // Fehlgeschlagener Handshake / fremdes Protokoll: Adresse kurz sperren
+                    if (e is SecureChannel.AuthException || e is SecureChannel.ProtocolException || e is kotlinx.serialization.SerializationException) {
+                        if (blocked.size > 1024) blocked.entries.removeIf { it.value < System.currentTimeMillis() }
+                        blocked[ip] = System.currentTimeMillis() + BLOCK_MS
+                    }
+                } finally {
+                    runCatching { c.close() }
+                    perIp.computeIfPresent(ip) { _, v -> if (v <= 1) null else v - 1 }
+                    connSlots.release()
+                }
+            }
         }
     }
 
     private fun handleIncoming(c: Socket) {
-        c.soTimeout = 15_000
+        c.soTimeout = 10_000
         val f = Framed(c)
-        val first = f.recvRaw(256)
+        val first = f.recvRaw(SecureChannel.FIRST_MAX)
         if (first.contentEquals(Pairing.MAGIC)) {
             Pairing.serve(f, offer, store.vault) { id, name ->
                 offer = null
                 store.updatePeer(id) { it.copy(name = name, lastSeen = System.currentTimeMillis()) }
-                _status.update { it.copy(pairingCode = null) }
+                _status.update { it.copy(pairingCode = null, pairingSecret = null) }
             }
             return
         }
+        if (Pairing.isOldProtocol(first) || SecureChannel.isOldProtocol(first)) return   // alte App-Version
         val key = vaultKey() ?: return
         if (!store.settings.syncEnabled) return
         val ch = SecureChannel.handshake(c, key, initiator = false, f = f, first = first)
@@ -233,18 +295,20 @@ class SyncService(
     fun syncNow() {
         val now = System.currentTimeMillis()
         backoff.clear()
-        for (peer in store.peers.values) {
-            if (now - (_status.value.online[peer.id] ?: 0) > 15_000 || peer.address.isEmpty()) continue
-            val (h, port) = splitHost(peer.address)
-            syncAsync(h, port, peer.id)
+        for ((id, addr) in announced) {
+            if (now - (_status.value.online[id] ?: 0) > 15_000) continue
+            val (h, port) = splitHost(addr)
+            syncAsync(h, port, id)
         }
         store.settings.manualPeers.forEach { syncManual(it) }
     }
 
     private fun syncWith(host: String, port: Int) {
         val key = vaultKey() ?: return
+        val addr = InetAddress.getByName(host)
+        if (!allowed(addr)) throw java.io.IOException("Adresse $host liegt nicht im lokalen Netz")
         Socket().use { s ->
-            s.connect(InetSocketAddress(host, port), 5_000)
+            s.connect(InetSocketAddress(addr, port), 5_000)
             val ch = SecureChannel.handshake(s, key, initiator = true)
             session(ch, initiator = true, host = host)
         }
@@ -259,11 +323,12 @@ class SyncService(
         val peer: Hello
         if (initiator) { ch.sendText(JsonCfg.encodeToString(me)); peer = JsonCfg.decodeFromString(ch.recvText()) }
         else { peer = JsonCfg.decodeFromString(ch.recvText()); ch.sendText(JsonCfg.encodeToString(me)) }
-        if (peer.deviceId == store.device.id) return
+        if (peer.deviceId == store.device.id || peer.deviceId.length > 64) return
         _status.update { it.copy(syncing = it.syncing + peer.deviceId) }
         try {
             val toSend = store.itemsFor(peer.manifest)
             var received = 0
+            var total = 0
             fun sendAll() {
                 for (chunk in toSend.chunked(100)) ch.sendText(JsonCfg.encodeToString(Batch(chunk)))
                 ch.sendText(JsonCfg.encodeToString(Batch(done = true)))
@@ -271,14 +336,18 @@ class SyncService(
             fun recvAll() {
                 while (true) {
                     val b = JsonCfg.decodeFromString<Batch>(ch.recvText())
-                    if (b.items.isNotEmpty()) received += store.applyRemote(b.items)
+                    if (b.items.size > 1000) throw java.io.IOException("zu viele Einträge")
+                    total += b.items.size
+                    if (total > MAX_ITEMS) throw java.io.IOException("zu viele Einträge")
+                    val ok = b.items.filter { valid(it) }
+                    if (ok.isNotEmpty()) received += store.applyRemote(ok)
                     if (b.done) break
                 }
             }
             if (initiator) { sendAll(); recvAll() } else { recvAll(); sendAll() }
             if (received > 0) stateDirty = true
             val now = System.currentTimeMillis()
-            store.updatePeer(peer.deviceId) { it.copy(name = peer.name, platform = peer.platform, lastSync = now, lastSeen = now, address = if (initiator) "$host:${ch.socket.port}" else it.address) }
+            store.updatePeer(peer.deviceId) { it.copy(name = peer.name.take(60), platform = peer.platform.take(20), lastSync = now, lastSeen = now, address = if (initiator) "$host:${ch.socket.port}" else it.address) }
             _status.update { it.copy(lastSyncAt = now, lastReceived = received, lastError = null, online = it.online + (peer.deviceId to now)) }
             stateDirty = true
         } finally {
@@ -293,17 +362,32 @@ class SyncService(
         if (store.vault == null) store.setVault(Store.newVault())
         val code = Pairing.newCode()
         val exp = System.currentTimeMillis() + 5 * 60_000
-        offer = Pairing.Offer(code, exp)
-        _status.update { it.copy(pairingCode = code, pairingExpires = exp) }
+        val o = Pairing.Offer(code, exp)
+        offer = o
+        _status.update { it.copy(pairingCode = code, pairingExpires = exp, pairingSecret = Base64.getUrlEncoder().withoutPadding().encodeToString(o.qrSecret)) }
         scope.launch(Dispatchers.IO) { announce() }
         return code
     }
 
-    fun stopPairing() { offer = null; _status.update { it.copy(pairingCode = null) } }
+    fun stopPairing() { offer = null; _status.update { it.copy(pairingCode = null, pairingSecret = null) } }
+
+    /**
+     * Neuen Tresorschlüssel erzeugen (z. B. nach Verlust eines Geräts): alle bisherigen Geräte verlieren
+     * den Zugang und müssen neu gekoppelt werden. Notizen bleiben erhalten.
+     */
+    fun rotateVault() {
+        val name = store.vault?.name ?: "Meine Notizen"
+        offer = null
+        store.setVault(Store.newVault(name))
+        store.clearPeers()
+        announced.clear(); lastAnnounce.clear(); backoff.clear()
+        stateDirty = true
+        _status.update { it.copy(online = emptyMap(), pairingCode = null, pairingSecret = null) }
+    }
 
     /** Neues Gerät: mit Code beitreten. Vorhandene Notizen bleiben und werden in den Tresor übernommen. */
-    suspend fun join(host: String, port: Int, code: String): Vault = withContext(Dispatchers.IO) {
-        val v = Pairing.join(host, port, code, store.device.id, store.device.name)
+    suspend fun join(host: String, port: Int, code: String, qrSecret: ByteArray? = null): Vault = withContext(Dispatchers.IO) {
+        val v = Pairing.join(host, port, code, store.device.id, store.device.name, qrSecret)
         store.setVault(v)
         store.clearPeers()
         stateDirty = true
@@ -317,10 +401,25 @@ class SyncService(
         is SecureChannel.AuthException -> "Ein Gerät gehört nicht zu deinem Tresor (ignoriert)"
         is java.net.ConnectException -> "Gerät nicht erreichbar"
         is SocketTimeoutException -> "Zeitüberschreitung"
+        is SecureChannel.ProtocolException -> e.message ?: "Protokollfehler"
         else -> e.message ?: e.toString()
     }
 
     companion object {
+        const val MAX_CONN = 8
+        const val MAX_CONN_PER_IP = 2
+        const val BLOCK_MS = 30_000L
+        const val MAX_ITEMS = 200_000
+        private val CTRL = Regex("[\\x00-\\x1f\\x7f]")
+
+        /** Empfangenen Eintrag prüfen (Größen, IDs) – auch Geräte desselben Tresors dürfen nichts Kaputtes einschleusen. */
+        fun valid(i: Item): Boolean =
+            i.id.length in 1..200 && !CTRL.containsMatchIn(i.id) &&
+                (i.parent == null || (i.parent.length in 1..200 && !CTRL.containsMatchIn(i.parent) && i.parent != i.id)) &&
+                i.title.length <= 1000 && i.body.length <= 8_000_000 && i.by.length <= 100 &&
+                i.vv.size <= 512 && i.vv.all { (k, v) -> k.length <= 100 && v >= 0 } &&
+                i.order.isFinite()
+
         fun splitHost(p: String): Pair<String, Int> {
             val t = p.trim()
             val i = t.lastIndexOf(':')

@@ -48,9 +48,10 @@ Finden sich die Geräte nicht (Gäste-WLAN, getrennte Subnetze): unter *Feste Ad
 ## Sicherheit
 
 - **Tresor**: Jede Person hat einen geheimen 256-Bit-Schlüssel. Alle eigenen Geräte kennen ihn, sonst niemand.
-- **Erkennen**: Geräte kündigen sich per UDP-Broadcast an (ähnlich den *Announces* in Reticulum). Die Ankündigung trägt einen HMAC aus dem Tresorschlüssel; nur eigene Geräte können sie prüfen.
-- **Verbinden**: Pro Verbindung frische X25519-Schlüssel; Sitzungsschlüssel = HKDF(X25519-Geheimnis, Tresorschlüssel). Beide Seiten beweisen per HMAC, dass sie den Tresorschlüssel kennen, sonst bricht die Verbindung ab, bevor Daten fliessen. Danach AES-256-GCM. Forward Secrecy.
-- **Koppeln**: Der 8-stellige Code wird nie übertragen: SRP-6a (Passwort-Schlüsselaustausch, RFC 5054). Mithören hilft nicht, ein Angreifer hat einen Versuch pro Verbindung, nach 3 Fehlversuchen ist der Code ungültig, nach 5 Minuten läuft er ab.
+- **Erkennen**: Geräte kündigen sich per UDP-Broadcast an (ähnlich den *Announces* in Reticulum). Die Ankündigung ist mit einem Schlüssel aus dem Tresor AES-GCM-verschlüsselt; Fremde sehen nur Zufallsbytes.
+- **Verbinden** (post-quanten-sicher, hybrid): Pro Verbindung frische X25519- und ML-KEM-768-Schlüssel; Sitzungsschlüssel = HKDF(Tresorschlüssel ‖ X25519 ‖ ML-KEM). Beide Seiten beweisen per HMAC, dass sie den Tresorschlüssel kennen, sonst bricht die Verbindung ab. Danach AES-256-GCM. Forward Secrecy.
+- **Koppeln**: SRP-6a mit 8-stelligem Code (wird nie übertragen) + ML-KEM-768; per QR-Code zusätzlich ein 256-Bit-Geheimnis. Insgesamt max. 3 Versuche, 5 Minuten gültig.
+- **Netz**: nur lokale Netze, Verbindungslimits, Sperre nach Fehlversuchen. **Updates** sind Ed25519-signiert. Details und Audit: [docs/SECURITY.md](docs/SECURITY.md).
 - **Abgleich**: Versionsvektoren pro Notiz. Gelöschte Notizen werden als Grabstein verteilt.
 
 > Warum nicht direkt Reticulum (RNS)? Für Kotlin gibt es keine ausgereifte RNS-Implementierung, und im lokalen Netz braucht es kein Mesh-Routing. Das Protokoll ist aber nach demselben Muster gebaut (Announce + verschlüsselte Links mit X25519/HKDF/AES) und kann später um eine RNS-Schnittstelle ergänzt werden.

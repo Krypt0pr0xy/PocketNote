@@ -39,16 +39,12 @@ object Updater {
 
     /** Release on the server if it is newer than the installed one, else null. Throws on network errors. */
     suspend fun check(ctx: Context): Release? = withContext(Dispatchers.IO) {
-        val c = URL("$VERSION_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000; c.readTimeout = 10_000; c.useCaches = false
-        try {
-            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            val j = JSONObject(c.inputStream.bufferedReader().readText())
-            val r = Release(j.getLong("versionCode"), j.optLong("buildId"), j.getString("versionName"), j.optString("commit"), j.optString("sha256"), j.getString("url"))
-            if (!r.url.startsWith("https://")) error("bad url")
-            val code = installedCode(ctx)
-            if (r.versionCode > code || (r.versionCode == code && r.buildId > installedBuildId(ctx))) r else null
-        } finally { c.disconnect() }
+        val j = JSONObject(app.pocketnote.UpdateSig.fetchVerified(VERSION_URL))
+        val r = Release(j.getLong("versionCode"), j.optLong("buildId"), j.getString("versionName"), j.optString("commit"), j.optString("sha256"), j.getString("url"))
+        if (!r.url.startsWith("https://")) error("bad url")
+        if (r.sha256.length != 64) error("Update ohne Prüfsumme")
+        val code = installedCode(ctx)
+        if (r.versionCode > code || (r.versionCode == code && r.buildId > installedBuildId(ctx))) r else null
     }
 
     /** Downloads the APK into the cache, checks its SHA-256, reports progress 0..1. */
@@ -87,7 +83,7 @@ object Updater {
             }
         } finally { c.disconnect() }
         val sha = md.digest().joinToString("") { "%02x".format(it) }
-        if (r.sha256.isNotEmpty() && !sha.equals(r.sha256, ignoreCase = true)) { out.delete(); error("SHA-256") }
+        if (!sha.equals(r.sha256, ignoreCase = true)) { out.delete(); error("SHA-256") }
         out
     }
 

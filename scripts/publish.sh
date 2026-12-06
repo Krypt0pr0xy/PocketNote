@@ -61,6 +61,11 @@ cat > "$OUT/version.json" <<EOJ
  "desktop":{"windows":{"url":"$REPO/PocketNote-windows.jar","sha256":"$(sha "$OUT/PocketNote-windows.jar")"},
             "linux":{"url":"$REPO/PocketNote-linux.jar","sha256":"$(sha "$OUT/PocketNote-linux.jar")"}}}
 EOJ
+# Ed25519-Signatur (Apps installieren nur signierte Updates)
+SIGKEY=keystore/update-ed25519.pem
+[ -f "$SIGKEY" ] || { echo "Signaturschlüssel $SIGKEY fehlt" >&2; exit 1; }
+openssl pkeyutl -sign -inkey "$SIGKEY" -rawin -in "$OUT/version.json" | base64 -w0 > "$OUT/version.sig"
+openssl pkeyutl -verify -pubin -inkey <(openssl pkey -in "$SIGKEY" -pubout) -rawin -in "$OUT/version.json" -sigfile <(base64 -d "$OUT/version.sig") >/dev/null
 printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Setup.exe\n- Linux (Debian/Ubuntu): %s/PocketNote.deb\n- Linux (andere): %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
 ls -la "$OUT"
 git -C "$OUT" init -q -b apk

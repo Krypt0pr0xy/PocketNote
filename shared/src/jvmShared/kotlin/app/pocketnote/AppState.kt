@@ -278,6 +278,13 @@ class AppState(
 
     fun renameVault(name: String) { store.vault?.let { store.setVault(it.copy(name = name.ifBlank { it.name })); vault = store.vault } }
 
+    /** Neuer Tresorschlüssel: alle anderen Geräte verlieren den Zugang (z. B. Handy verloren). */
+    fun rotateVault() {
+        sync.rotateVault()
+        vault = store.vault; peers = store.peers
+        message = "Neuer Schlüssel erzeugt – eigene Geräte jetzt neu koppeln"
+    }
+
     fun joinWithRecovery(code: String): Boolean {
         val key = app.pocketnote.crypto.Crypto.parseRecoveryCode(code) ?: return false
         store.setVault(Vault(java.util.Base64.getEncoder().encodeToString(key), vault?.name ?: "Meine Notizen", System.currentTimeMillis()))
@@ -300,7 +307,7 @@ class AppState(
         scope.launch {
             var err: String? = "Gerät nicht erreichbar (gleiches WLAN?)"
             for (h in info.hosts) {
-                val r = runCatching { sync.join(h, info.port, info.code) }
+                val r = runCatching { sync.join(h, info.port, info.code, info.secret) }
                 if (r.isSuccess) { err = null; break }
                 val m = r.exceptionOrNull()?.message
                 if (m != null && !m.contains("connect", true) && !m.contains("timed out", true) && !m.contains("unreachable", true)) { err = m; break }

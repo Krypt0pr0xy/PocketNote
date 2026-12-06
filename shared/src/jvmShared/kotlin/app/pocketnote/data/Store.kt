@@ -44,7 +44,7 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
         dir.mkdirs(); notesDir.mkdirs()
         device = read<DeviceInfo>("device.json") ?: DeviceInfo(UUID.randomUUID().toString(), defaultDeviceName()).also { write("device.json", JsonCfg.encodeToString(it)) }
         settings = read<Settings>("settings.json") ?: Settings()
-        vault = read<Vault>("vault.json")
+        vault = read<Vault>("vault.json").also { if (it != null) restrict(File(dir, "vault.json")) }
         peers = (read<List<Peer>>("peers.json") ?: emptyList()).associateBy { it.id }
         synchronized(lock) {
             loadTree()
@@ -339,7 +339,16 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
 
     fun setVault(v: Vault?) {
         vault = v
-        if (v == null) File(dir, "vault.json").delete() else write("vault.json", JsonCfg.encodeToString(v))
+        if (v == null) File(dir, "vault.json").delete() else { write("vault.json", JsonCfg.encodeToString(v)); restrict(File(dir, "vault.json")) }
+    }
+
+    /** Datei nur für den eigenen Benutzer lesbar (Tresorschlüssel). */
+    private fun restrict(f: File) {
+        runCatching {
+            java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+        }.onFailure {
+            f.setReadable(false, false); f.setReadable(true, true); f.setWritable(false, false); f.setWritable(true, true)
+        }
     }
 
     fun setDeviceName(name: String): DeviceInfo {

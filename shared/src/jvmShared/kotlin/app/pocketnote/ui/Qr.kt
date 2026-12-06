@@ -34,15 +34,18 @@ fun QrCode(content: String, size: Dp = 220.dp, modifier: Modifier = Modifier) {
 object PairQr {
     private const val PREFIX = "pocketnote:pair:"
 
-    fun encode(code: String, port: Int, hosts: List<String>, name: String) =
-        PREFIX + listOf(code, port.toString(), hosts.joinToString(","), name.replace('|', ' ')).joinToString("|")
+    /** [secret]: 256-Bit-QR-Geheimnis (Base64url), geht nie über das Netz. */
+    fun encode(code: String, port: Int, hosts: List<String>, name: String, secret: String? = null) =
+        PREFIX + listOfNotNull(code, port.toString(), hosts.joinToString(","), name.replace('|', ' '), secret).joinToString("|")
 
-    data class Info(val code: String, val port: Int, val hosts: List<String>, val name: String)
+    data class Info(val code: String, val port: Int, val hosts: List<String>, val name: String, val secret: ByteArray? = null)
 
     fun decode(s: String): Info? {
         if (!s.startsWith(PREFIX)) return null
         val p = s.removePrefix(PREFIX).split('|')
         if (p.size < 3) return null
-        return Info(p[0].filter { it.isDigit() }, p[1].toIntOrNull() ?: return null, p[2].split(',').filter { it.isNotBlank() }, p.getOrElse(3) { "" })
+        val secret = p.getOrNull(4)?.let { runCatching { java.util.Base64.getUrlDecoder().decode(it) }.getOrNull() }?.takeIf { it.size == 32 }
+        val port = p[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        return Info(p[0].filter { it.isDigit() }.take(8), port, p[2].split(',').filter { it.isNotBlank() }.take(8), p.getOrElse(3) { "" }.take(60), secret)
     }
 }
