@@ -46,6 +46,17 @@ object DesktopFiles : FileActions {
         runCatching { f.writeBytes(data) }.fold({ onDone(f.absolutePath) }, { onDone(null) })
     }
 
+    override fun pickImages(onResult: (List<ByteArray>) -> Unit) {
+        val ch = JFileChooser(lastDir).apply {
+            dialogTitle = "Bilder einfügen"; isMultiSelectionEnabled = true
+            fileFilter = FileNameExtensionFilter("Bilder (png, jpg, gif, webp, bmp)", "png", "jpg", "jpeg", "gif", "webp", "bmp")
+        }
+        if (ch.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
+        lastDir = ch.currentDirectory
+        val list = ch.selectedFiles.filter { it.length() < 60_000_000 }.mapNotNull { runCatching { it.readBytes() }.getOrNull() }
+        if (list.isNotEmpty()) onResult(list)
+    }
+
     override val canOpenFolder = true
     override fun openFolder(dir: File) {
         Thread {

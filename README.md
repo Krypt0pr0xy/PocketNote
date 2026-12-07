@@ -31,6 +31,7 @@
 | 🔄 **Sync im lokalen Netz** | WLAN/LAN, ohne Server und ohne Internet. Geräte finden sich automatisch |
 | 🔐 **Nur deine Geräte** | Gekoppelt per 8-stelligem Code. Geräte anderer Personen im gleichen Netz bekommen nichts |
 | ⚔️ **Konfliktsicher** | Gleichzeitige Änderungen auf zwei Geräten: beide Fassungen bleiben erhalten |
+| 🖼️ **Bilder** | Über die Leiste, aus der Galerie oder per Strg+V einfügen; liegen als Dateien in `Anhänge/` (Obsidian-kompatibel `![[bild.png]]`), werden synchronisiert und im PDF mitexportiert |
 | 📤 **Export / Import** | Seite oder Notizbuch als PDF oder Markdown; Markdown-Dateien oder ganze Ordner (Obsidian) importieren |
 | 📷 **Koppeln per QR-Code** | PC zeigt QR-Code, Handy scannt ihn mit der Kamera |
 | 🎨 **4 Designs** | Kontrast, Feuilleton, Magazin, Terminal, jeweils hell und dunkel, wie in allen Pocket-Apps |

@@ -26,6 +26,8 @@ interface FileActions {
     fun pickImport(folder: Boolean, onResult: (List<ImportFile>) -> Unit)
     /** Speichern unter …; [onDone] bekommt den Ort oder null (abgebrochen). */
     fun save(name: String, mime: String, data: ByteArray, onDone: (String?) -> Unit)
+    /** Bilder wählen (Galerie / Datei). */
+    fun pickImages(onResult: (List<ByteArray>) -> Unit)
     /** Ordner im Dateimanager öffnen (nur PC). */
     val canOpenFolder: Boolean
     fun openFolder(dir: java.io.File) {}
@@ -37,3 +39,17 @@ expect fun rememberFileActions(): FileActions
 /** QR-Code mit der Kamera scannen (Android); null, wenn das Gerät das nicht kann. */
 @Composable
 expect fun rememberQrScanner(): ((onResult: (String) -> Unit) -> Unit)?
+
+/** Bild für den PDF-Export (JPEG, ohne Transparenz). */
+class PdfImage(val jpeg: ByteArray, val width: Int, val height: Int)
+
+/** Bild zum Anzeigen dekodieren (längste Seite höchstens [maxDim]). */
+expect fun decodeImage(bytes: ByteArray, maxDim: Int = 2048): androidx.compose.ui.graphics.ImageBitmap?
+
+/** Bild zum Speichern vorbereiten: grosse Fotos verkleinern (max. 2048 px), Format PNG/JPEG/GIF/WEBP. null = kein Bild. */
+expect fun prepareImage(bytes: ByteArray): ByteArray?
+
+expect fun jpegForPdf(bytes: ByteArray): PdfImage?
+
+/** Bild in der Zwischenablage (nur PC), sonst null. */
+expect fun clipboardImage(): ByteArray?

@@ -111,6 +111,7 @@ fun MarkdownView(
                     .border(1.dp, cs.outlineVariant, MaterialTheme.shapes.small).horizontalScroll(rememberScrollState()).padding(10.dp),
             ) { Text(b.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp * scale, color = cs.onSurface) }
             Markdown.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = cs.outline)
+            is Markdown.Image -> AttachmentImage(b)
         }
     }
 }

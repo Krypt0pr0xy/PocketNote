@@ -82,7 +82,7 @@ fun Main(a: AppState) {
         if (a.message == m) a.message = null
     }
     var showNotebooks by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalSnackbar provides snack) {
+    CompositionLocalProvider(LocalSnackbar provides snack, app.pocketnote.ui.LocalAttachments provides app.pocketnote.ui.Attachments(a.store::attachment, a.attachRevision)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 860.dp
             PlatformBackHandler(enabled = a.tab != Tab.NOTES || (!wide && (a.pageId != null || showNotebooks))) {

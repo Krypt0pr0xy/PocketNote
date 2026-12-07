@@ -1,5 +1,9 @@
 package app.pocketnote.ui
 
+import kotlinx.coroutines.launch
+
+import androidx.compose.runtime.rememberCoroutineScope
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -360,6 +364,15 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
     var title by remember { mutableStateOf(initial.title) }
     val ed = remember { EditorState(initial.body) }
     ed.autoCorrect = a.settings.autoCorrect
+    val imgScope = rememberCoroutineScope()
+    val addImages: (List<ByteArray>) -> Unit = { list ->
+        imgScope.launch {
+            var bad = 0
+            for (b in list) { val n = a.addImage(b); if (n == null) bad++ else ed.insertBlock("![[$n]]") }
+            if (bad > 0) a.message = "Kein unterstütztes Bildformat"
+        }
+    }
+    ed.onPasteImage = { addImages(listOf(it)) }
     var dirty by remember { mutableStateOf(false) }
     var savedAt by remember { mutableStateOf(0L) }
     var menu by remember { mutableStateOf(false) }
@@ -416,7 +429,7 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
     val body: @Composable (Modifier) -> Unit = { m ->
         Column(m.fillMaxSize().background(Panes.editor())) {
             if (a.editing && wide) {
-                EditorToolbar(ed, Modifier.padding(horizontal = 8.dp))
+                EditorToolbar(ed, Modifier.padding(horizontal = 8.dp)) { files.pickImages(addImages) }
                 HorizontalDivider(color = cs.outlineVariant)
             }
             val lq = if (a.editing) ed.linkQuery() else null
@@ -449,11 +462,12 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
                             modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).onPreviewKeyEvent { ed.onKey(it) },
                             decorationBox = { inner ->
                                 Box {
-                                    if (ed.value.text.isEmpty()) Text("Hier schreiben …\n\nTipp: # Überschrift, - Liste (Tab/Shift+Tab rückt ein/aus), - [ ] Aufgabe, [[Seite]] verlinkt", style = st.copy(color = cs.onSurfaceVariant.copy(alpha = 0.5f)))
+                                    if (ed.value.text.isEmpty()) Text("Hier schreiben …\n\nTipp: # Überschrift, - Liste (Tab/Shift+Tab rückt ein/aus), - [ ] Aufgabe, [[Seite]] verlinkt, Bild über die Leiste oder Strg+V", style = st.copy(color = cs.onSurfaceVariant.copy(alpha = 0.5f)))
                                     inner()
                                 }
                             },
                         )
+                        ImageStrip(ed.value.text, Modifier.padding(top = 16.dp))
                     } else {
                         if (ed.value.text.isBlank()) Text("Leere Seite. Tippen zum Schreiben.", color = cs.onSurfaceVariant, modifier = Modifier.clickable { a.editing = true })
                         MarkdownView(
@@ -476,7 +490,7 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
             if (lq != null) LinkSuggestions(lq, a.items.filter { it.kind == app.pocketnote.data.Kind.PAGE && it.id != id }.map { it.title }, { ed.completeLink(it) })
             if (a.editing && !wide) {
                 HorizontalDivider(color = cs.outlineVariant)
-                Surface(color = cs.surfaceContainer) { EditorToolbar(ed, Modifier.padding(vertical = 2.dp)) }
+                Surface(color = cs.surfaceContainer) { EditorToolbar(ed, Modifier.padding(vertical = 2.dp)) { files.pickImages(addImages) } }
             }
         }
     }

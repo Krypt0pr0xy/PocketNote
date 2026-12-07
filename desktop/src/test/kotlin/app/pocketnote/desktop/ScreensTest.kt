@@ -27,7 +27,7 @@ class ScreensTest {
 
     private fun shot(name: String, w: Int, h: Int, content: @Composable () -> Unit) {
         ImageComposeScene(w, h, Density(if (name.startsWith("phone")) 2.5f else 1.25f), content = content).use { s ->
-            s.render(0); s.render(500_000_000)
+            s.render(0); s.render(500_000_000); Thread.sleep(400); s.render(800_000_000)
             val img = s.render(1_000_000_000)
             File(out, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
@@ -47,6 +47,22 @@ class ScreensTest {
         a.pageId = p.id
         a.editing = false
         return a
+    }
+
+    @Test fun imagePage() {
+        val a = state()
+        val img = java.awt.image.BufferedImage(1200, 700, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        img.createGraphics().apply {
+            paint = java.awt.GradientPaint(0f, 0f, java.awt.Color(40, 90, 200), 1200f, 700f, java.awt.Color(240, 140, 60)); fillRect(0, 0, 1200, 700)
+            color = java.awt.Color.WHITE; font = font.deriveFont(90f); drawString("Gartenhaus", 300, 380); dispose()
+        }
+        val bytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+        val n = a.store.addAttachment(bytes)!!
+        val p = a.store.get(a.pageId!!)!!
+        a.save(p.copy(body = "Skizze vom Platz:\n\n![[$n]]\n\nDanach Fundament."))
+        shot("pc-image", 1600, 1000) { AppTheme(dark = false, style = ThemeStyle.KONTRAST) { Main(a) } }
+        a.editing = true
+        shot("phone-image-edit", 1000, 2100) { AppTheme(dark = false, style = ThemeStyle.KONTRAST) { Main(a) } }
     }
 
     @Test fun icon() {

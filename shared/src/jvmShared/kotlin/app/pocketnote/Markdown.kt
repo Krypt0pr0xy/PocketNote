@@ -9,6 +9,20 @@ object Markdown {
     data class Quote(val text: String) : Block
     data class Code(val text: String) : Block
     data object Rule : Block
+    /** Bild auf eigener Zeile: ![[name.png]], ![[name.png|300]] oder ![Text](pfad). */
+    data class Image(val ref: String, val alt: String, val width: Int?) : Block
+
+    private val wikiImg = Regex("^!\\[\\[([^\\]|]+)(?:\\|([^\\]]*))?]]$")
+    private val mdImg = Regex("^!\\[([^\\]]*)]\\(<?([^)>]+?)>?(?:\\s+\"[^\"]*\")?\\)$")
+
+    fun image(t: String): Image? {
+        wikiImg.find(t)?.let { m -> val opt = m.groupValues[2].trim(); return Image(m.groupValues[1].trim(), if (opt.toIntOrNull() == null) opt else "", opt.toIntOrNull()) }
+        mdImg.find(t)?.let { m -> return Image(m.groupValues[2].trim(), m.groupValues[1].trim(), null) }
+        return null
+    }
+
+    /** Alle Bildverweise einer Seite. */
+    fun images(src: String): List<Image> = src.lineSequence().mapNotNull { image(it.trim()) }.toList()
 
     private val heading = Regex("^(#{1,6})\\s+(.*)$")
     private val bullet = Regex("^(\\s*)([-*+])\\s+(\\[( |x|X)]\\s+)?(.*)$")
@@ -32,6 +46,7 @@ object Markdown {
                     out += Code(code.toString().trimEnd('\n'))
                 }
                 t.isEmpty() -> flush()
+                image(t) != null -> { flush(); out += image(t)!! }
                 heading.matches(t) -> { flush(); val m = heading.find(t)!!; out += Heading(m.groupValues[1].length, m.groupValues[2]) }
                 t == "---" || t == "***" || t == "___" -> { flush(); out += Rule }
                 t.startsWith(">") -> {
@@ -111,6 +126,6 @@ object Markdown {
     /** Kurzer Textauszug ohne Markdown-Zeichen (Seitenliste, Suche). */
     fun preview(src: String, max: Int = 140): String =
         src.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("```") }
-            .map { it.replace(Regex("^#{1,6}\\s+|^[-*+]\\s+(\\[[ xX]]\\s+)?|^>\\s*|^\\d+[.)]\\s+"), "").replace(Regex("\\*\\*|__|~~|`|\\[\\[|]]"), "") }
+            .map { if (image(it) != null) "[Bild]" else it }.map { it.replace(Regex("^#{1,6}\\s+|^[-*+]\\s+(\\[[ xX]]\\s+)?|^>\\s*|^\\d+[.)]\\s+"), "").replace(Regex("\\*\\*|__|~~|`|\\[\\[|]]"), "") }
             .joinToString(" · ").take(max)
 }

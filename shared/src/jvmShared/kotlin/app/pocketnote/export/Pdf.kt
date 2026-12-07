@@ -11,7 +11,7 @@ import java.util.Locale
  * Kleiner PDF-Erzeuger für Seiten (A4, Standardschriften Helvetica/Courier, WinAnsi für Umlaute).
  * Kein Fremdcode, läuft auf Android und PC gleich.
  */
-class PdfDoc {
+class PdfDoc(private val loadImage: (String) -> app.pocketnote.PdfImage? = { null }) {
     private enum class F(val res: String, val base: String) {
         REG("F1", "Helvetica"), BOLD("F2", "Helvetica-Bold"), IT("F3", "Helvetica-Oblique"), BOLDIT("F4", "Helvetica-BoldOblique"), MONO("F5", "Courier")
     }
@@ -21,6 +21,8 @@ class PdfDoc {
     private val pageW = 595f; private val pageH = 842f
     private val ml = 56f; private val mr = 56f; private val mt = 60f; private val mb = 60f
     private val pages = mutableListOf<StringBuilder>()
+    private val images = mutableListOf<app.pocketnote.PdfImage>()
+    private val imageIds = HashMap<String, Int>()
     private var cur = StringBuilder()
     private var y = 0f
     private val cp1252: Charset = Charset.forName("windows-1252")
@@ -160,6 +162,19 @@ class PdfDoc {
                 y -= 6f
             }
             Markdown.Rule -> { need(12f); line(ml, y - 6f, ml + w, y - 6f, gray); y -= 12f }
+            is Markdown.Image -> {
+                val idx = imageIds[b.ref] ?: loadImage(b.ref)?.let { images += it; (images.size - 1).also { i -> imageIds[b.ref] = i } }
+                if (idx == null) { flow(listOf(Run("[Bild: ${b.alt.ifEmpty { b.ref }}]", F.IT, gray)), ml, w, 10f); continue }
+                val im = images[idx]
+                // Grösse: höchstens Seitenbreite / ¾ Seitenhöhe, kleine Bilder nicht vergrössern (96 dpi → pt)
+                var dw = minOf(w, (b.width?.toFloat() ?: (im.width * 0.75f)))
+                var dh = dw * im.height / im.width
+                val maxH = (pageH - mt - mb) * 0.75f
+                if (dh > maxH) { dh = maxH; dw = dh * im.width / im.height }
+                need(dh + 8f)
+                cur.append("q ${fmt(dw)} 0 0 ${fmt(dh)} ${fmt(ml)} ${fmt(y - dh)} cm /Im$idx Do Q\n")
+                y -= dh + 8f
+            }
         }
     }
 
@@ -170,16 +185,23 @@ class PdfDoc {
         fun obj(n: Int, body: String) { offsets += out.size(); w("$n 0 obj\n$body\nendobj\n") }
         w("%PDF-1.4\n%âãÏÓ\n")
         val fontBase = 3
-        val pageBase = fontBase + F.entries.size
+        val imgBase = fontBase + F.entries.size
+        val pageBase = imgBase + images.size
         val total = pages.size
         obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
         obj(2, "<< /Type /Pages /Count $total /Kids [${(0 until total).joinToString(" ") { "${pageBase + it * 2} 0 R" }}] >>")
         F.entries.forEachIndexed { i, f -> obj(fontBase + i, "<< /Type /Font /Subtype /Type1 /BaseFont /${f.base} /Encoding /WinAnsiEncoding >>") }
+        images.forEachIndexed { i, im ->
+            offsets += out.size()
+            w("${imgBase + i} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.width} /Height ${im.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpeg.size} >>\nstream\n")
+            out.write(im.jpeg); w("\nendstream\nendobj\n")
+        }
         val fonts = F.entries.mapIndexed { i, f -> "/${f.res} ${fontBase + i} 0 R" }.joinToString(" ")
+        val xobj = if (images.isEmpty()) "" else " /XObject << ${images.indices.joinToString(" ") { "/Im$it ${imgBase + it} 0 R" }} >>"
         pages.forEachIndexed { i, content ->
             val c = content.toString() + "BT 0.55 0.55 0.58 rg /F1 8 Tf ${fmt(pageW / 2 - 10)} 30 Td (${i + 1} / $total) Tj ET\n"
             val data = c.toByteArray(Charsets.ISO_8859_1)
-            obj(pageBase + i * 2, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageW $pageH] /Resources << /Font << $fonts >> >> /Contents ${pageBase + i * 2 + 1} 0 R >>")
+            obj(pageBase + i * 2, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageW $pageH] /Resources << /Font << $fonts >>$xobj >> /Contents ${pageBase + i * 2 + 1} 0 R >>")
             offsets += out.size()
             w("${pageBase + i * 2 + 1} 0 obj\n<< /Length ${data.size} >>\nstream\n"); out.write(data); w("\nendstream\nendobj\n")
         }

@@ -145,6 +145,7 @@ class SyncService(
             val m = store.manifest().toSortedMap()
             val sb = StringBuilder()
             for ((id, vv) in m) { sb.append(id).append('='); vv.toSortedMap().forEach { (k, v) -> sb.append(k).append(':').append(v).append(',') }; sb.append(';') }
+            sb.append("|files:"); store.attachmentNames().sorted().forEach { sb.append(it).append(',') }
             stateHash = Crypto.sha256(sb.toString().toByteArray())
         }
         return stateHash
@@ -314,12 +315,14 @@ class SyncService(
         }
     }
 
-    @Serializable private data class Hello(val deviceId: String, val name: String, val platform: String, val manifest: Map<String, Map<String, Long>>)
+    @Serializable private data class Hello(val deviceId: String, val name: String, val platform: String, val manifest: Map<String, Map<String, Long>>, val proto: Int = 1, val files: List<String> = emptyList())
+    @Serializable private data class FileHead(val name: String = "", val done: Boolean = false)
     @Serializable private data class Batch(val items: List<Item> = emptyList(), val done: Boolean = false)
 
     /** Der eigentliche Abgleich über einen verschlüsselten Kanal. */
     private fun session(ch: SecureChannel, initiator: Boolean, host: String) {
-        val me = Hello(store.device.id, store.device.name, platform, store.manifest())
+        val myFiles = store.attachmentNames()
+        val me = Hello(store.device.id, store.device.name, platform, store.manifest(), PROTO, myFiles.toList())
         val peer: Hello
         if (initiator) { ch.sendText(JsonCfg.encodeToString(me)); peer = JsonCfg.decodeFromString(ch.recvText()) }
         else { peer = JsonCfg.decodeFromString(ch.recvText()); ch.sendText(JsonCfg.encodeToString(me)) }
@@ -345,6 +348,28 @@ class SyncService(
                 }
             }
             if (initiator) { sendAll(); recvAll() } else { recvAll(); sendAll() }
+            // Bilder: nur was der anderen Seite fehlt (Name = Inhalts-Hash, daher keine Konflikte)
+            if (peer.proto >= 2) {
+                val theirs = peer.files.toHashSet()
+                fun sendFiles() {
+                    for (n in myFiles) if (n !in theirs) {
+                        val bytes = store.attachment(n)?.takeIf { it.length() <= Store.MAX_ATTACHMENT }?.readBytes() ?: continue
+                        ch.sendText(JsonCfg.encodeToString(FileHead(n))); ch.send(bytes)
+                    }
+                    ch.sendText(JsonCfg.encodeToString(FileHead(done = true)))
+                }
+                fun recvFiles() {
+                    var n = 0; var got = 0
+                    while (true) {
+                        val h = JsonCfg.decodeFromString<FileHead>(ch.recvText())
+                        if (h.done) break
+                        if (++n > 20_000) throw java.io.IOException("zu viele Dateien")
+                        if (store.putAttachment(h.name, ch.recv())) got++
+                    }
+                    if (got > 0) { received += got; store.onChange?.invoke(true) }
+                }
+                if (initiator) { sendFiles(); recvFiles() } else { recvFiles(); sendFiles() }
+            }
             if (received > 0) stateDirty = true
             val now = System.currentTimeMillis()
             store.updatePeer(peer.deviceId) { it.copy(name = peer.name.take(60), platform = peer.platform.take(20), lastSync = now, lastSeen = now, address = if (initiator) "$host:${ch.socket.port}" else it.address) }
@@ -406,6 +431,8 @@ class SyncService(
     }
 
     companion object {
+        /** Sitzungsprotokoll: 2 = mit Bildern. */
+        const val PROTO = 2
         const val MAX_CONN = 8
         const val MAX_CONN_PER_IP = 2
         const val BLOCK_MS = 30_000L

@@ -21,7 +21,7 @@ private val textExt = Regex("(?i).*\\.(md|markdown|txt)$")
 actual fun rememberFileActions(): FileActions {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val holder = remember { object { var onImport: ((List<ImportFile>) -> Unit)? = null; var pending: Pair<ByteArray, (String?) -> Unit>? = null } }
+    val holder = remember { object { var onImport: ((List<ImportFile>) -> Unit)? = null; var pending: Pair<ByteArray, (String?) -> Unit>? = null; var onImages: ((List<ByteArray>) -> Unit)? = null } }
 
     fun name(u: Uri): String = runCatching {
         ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -57,6 +57,14 @@ actual fun rememberFileActions(): FileActions {
             cb(list)
         }
     }
+    val images = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        val cb = holder.onImages ?: return@rememberLauncherForActivityResult
+        holder.onImages = null
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { uris.mapNotNull { u -> runCatching { ctx.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull() } }
+            if (list.isNotEmpty()) cb(list)
+        }
+    }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val (data, done) = holder.pending ?: return@rememberLauncherForActivityResult
         holder.pending = null
@@ -75,6 +83,10 @@ actual fun rememberFileActions(): FileActions {
             override fun save(name: String, mime: String, data: ByteArray, onDone: (String?) -> Unit) {
                 holder.pending = data to onDone
                 saver.launch(name)
+            }
+            override fun pickImages(onResult: (List<ByteArray>) -> Unit) {
+                holder.onImages = onResult
+                images.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
             override val canOpenFolder = false
         }

@@ -39,6 +39,8 @@ class AppState(
     var peers by mutableStateOf(store.peers); private set
     /** Erhöht sich bei Änderungen durch den Sync (offene Seite neu laden). */
     var remoteRevision by mutableStateOf(0); private set
+    /** Erhöht, wenn Bilder dazukommen (neu laden). */
+    var attachRevision by mutableStateOf(0); private set
 
     var tab by mutableStateOf(Tab.NOTES)
     var notebookId by mutableStateOf<String?>(null)
@@ -54,7 +56,7 @@ class AppState(
         store.onChange = { remote ->
             scope.launch(Dispatchers.Main) {
                 items = store.visible(); peers = store.peers
-                if (remote) remoteRevision++
+                if (remote) { remoteRevision++; attachRevision++ }
             }
             sync.localChanged()
         }
@@ -115,6 +117,11 @@ class AppState(
      * Markdown-Dateien übernehmen. Einzelne Dateien landen im aktuellen Notizbuch,
      * ein Ordner wird zu einem neuen Notizbuch (Unterordner = Seiten mit Unterseiten).
      */
+    /** Bild speichern (grosse Fotos werden verkleinert); gibt den Namen für ![[…]] zurück oder null. */
+    suspend fun addImage(bytes: ByteArray): String? = withContext(Dispatchers.IO) {
+        prepareImage(bytes)?.let { store.addAttachment(it) }
+    }.also { if (it != null) attachRevision++ }
+
     fun importFiles(files: List<ImportFile>, folder: Boolean): Int {
         if (files.isEmpty()) return 0
         val new = mutableListOf<Item>()
@@ -162,7 +169,7 @@ class AppState(
     /** PDF einer Seite (mit Unterseiten) oder eines ganzen Notizbuchs. */
     fun exportPdf(id: String): ByteArray {
         val it = item(id) ?: return ByteArray(0)
-        val doc = app.pocketnote.export.PdfDoc()
+        val doc = app.pocketnote.export.PdfDoc { ref -> store.attachment(ref)?.takeIf { f -> f.length() < 60_000_000 }?.readBytes()?.let { b -> jpegForPdf(b) } }
         if (it.kind == Kind.NOTEBOOK) {
             var first = true
             for ((p, _) in pageTree(it.id)) { doc.addPage(p.title, p.body, app.pocketnote.export.PdfDoc.metaLine(it.title, p.modified), !first); first = false }

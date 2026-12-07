@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.pocketnote.ui.icons.FormatIndentDecrease
+import app.pocketnote.ui.icons.Image
 import app.pocketnote.ui.icons.FormatIndentIncrease
 import app.pocketnote.ui.icons.CheckBox
 import app.pocketnote.ui.icons.Code
@@ -148,6 +149,8 @@ class EditorState(initial: String) {
     var autoCorrect = true
     private var lastFix: AutoCorrect.Fix? = null
     private val ignored = mutableSetOf<String>()
+    /** PC: Bild aus der Zwischenablage einfügen (Strg+V). */
+    var onPasteImage: ((ByteArray) -> Unit)? = null
 
     private fun push(force: Boolean) {
         val now = System.currentTimeMillis()
@@ -197,6 +200,15 @@ class EditorState(initial: String) {
     fun insert(s: String) = apply(Md.insert(value, s))
     /** Listenpunkt einrücken (Tab) bzw. ausrücken (Shift+Tab); macht aus normalem Text einen Listenpunkt. */
     fun indent(out: Boolean) = apply(Md.indent(value, out))
+
+    /** Auf eigener Zeile einfügen (z. B. Bild). */
+    fun insertBlock(s: String) {
+        val v = value; val a = v.selection.min; val b = v.selection.max
+        val pre = if (a > 0 && v.text[a - 1] != '\n') "\n" else ""
+        val post = if (b < v.text.length && v.text[b] == '\n') "" else "\n"
+        val t = v.text.substring(0, a) + pre + s + post + v.text.substring(b)
+        apply(TextFieldValue(t, TextRange(a + pre.length + s.length + post.length)))
+    }
 
     /** Teil nach "[[" vor dem Cursor (für Link-Vorschläge), sonst null. */
     fun linkQuery(): String? {
@@ -254,6 +266,7 @@ class EditorState(initial: String) {
             Key.D -> { wrap("~~"); return true }
             Key.Z -> { if (e.isShiftPressed) redo() else undo(); return true }
             Key.Y -> { redo(); return true }
+            Key.V -> { val cb = onPasteImage; val img = if (cb != null && !e.isShiftPressed) app.pocketnote.clipboardImage() else null; if (img != null) { cb!!(img); return true } }
             Key.One -> { prefix("# "); return true }
             Key.Two -> { prefix("## "); return true }
             Key.Three -> { prefix("### "); return true }
@@ -352,12 +365,13 @@ object Md {
 
 /** Formatierungsleiste. */
 @Composable
-fun EditorToolbar(st: EditorState, modifier: Modifier = Modifier) {
+fun EditorToolbar(st: EditorState, modifier: Modifier = Modifier, onImage: (() -> Unit)? = null) {
     var headMenu by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TbIcon(Icons.AutoMirrored.Rounded.Undo, "Rückgängig (Strg+Z)", st.canUndo) { st.undo() }
         TbIcon(Icons.AutoMirrored.Rounded.Redo, "Wiederholen (Strg+Y)", st.canRedo) { st.redo() }
         TbSep()
+        if (onImage != null) { TbIcon(Icons.Rounded.Image, "Bild einfügen (oder Strg+V)") { onImage() }; TbSep() }
         Box {
             TbIcon(Icons.Rounded.Title, "Überschrift (Strg+1/2/3)") { headMenu = true }
             DropdownMenu(headMenu, { headMenu = false }) {

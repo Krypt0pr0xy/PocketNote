@@ -1,5 +1,7 @@
 package app.pocketnote.data
 
+import app.pocketnote.crypto.Crypto
+
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -70,7 +72,7 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
     private fun loadTree() {
         // Grabsteine
         runCatching { JsonCfg.decodeFromString<List<Item>>(File(metaDir, "geloescht.json").readText()) }.getOrNull()?.forEach { items[it.id] = it }
-        notesDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { nbDir ->
+        notesDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ATT_DIR }?.forEach { nbDir ->
             val nb = readNotebook(nbDir) ?: return@forEach
             items[nb.id] = nb; paths[nb.id] = nbDir
             loadPages(nbDir, nb.id)
@@ -187,7 +189,7 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
         fun place(list: List<Item>, base: File, isNb: Boolean) {
             val used = HashSet<String>()
             for (i in list) {
-                val stem = safeName(i.title.ifBlank { if (isNb) "Notizbuch" else "Ohne Titel" })
+                val stem = safeName(i.title.ifBlank { if (isNb) "Notizbuch" else "Ohne Titel" }).let { if (isNb && it.equals(ATT_DIR, true)) "${it}_" else it }
                 var name = stem; var n = 2
                 while (!used.add(name.lowercase())) name = "$stem (${n++})"
                 val f = if (isNb) File(base, name) else File(base, "$name.md")
@@ -267,7 +269,7 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
         val changes = mutableListOf<Item>()
         synchronized(lock) {
             val seen = HashSet<String>()
-            val dirs = notesDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+            val dirs = notesDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != ATT_DIR }.orEmpty()
             for (d in dirs) {
                 val meta = File(d, NB_META)
                 var nb = if (meta.exists()) runCatching { JsonCfg.decodeFromString<Item>(meta.readText()) }.getOrNull() else null
@@ -333,6 +335,43 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
         }
     }
 
+    // ---------- Bilder (Anhänge) ----------
+    /** Bilder liegen lesbar im Notizordner unter "Anhänge", Name = Inhalts-Hash (gleich auf allen Geräten). */
+    val attachDir get() = File(notesDir, ATT_DIR)
+
+    fun attachmentNames(): Set<String> = attachDir.listFiles()?.filter { it.isFile && ATT_NAME.matches(it.name) }?.map { it.name }?.toSet().orEmpty()
+
+    /** Bild zu einem Verweis (Name, "Anhänge/name", relativer Pfad) finden. */
+    fun attachment(ref: String): File? {
+        val n = runCatching { java.net.URLDecoder.decode(ref.replace("+", "%2B"), "UTF-8") }.getOrDefault(ref).substringAfterLast('/').substringAfterLast('\\').trim()
+        if (n.isEmpty() || n.startsWith(".")) return null
+        return File(attachDir, n).takeIf { it.isFile }
+    }
+
+    /** Bild speichern; gibt den Dateinamen zurück. null = kein unterstütztes Bildformat. */
+    fun addAttachment(bytes: ByteArray): String? {
+        val ext = imageExt(bytes) ?: return null
+        val name = "bild-" + Crypto.sha256(bytes).take(8).joinToString("") { "%02x".format(it) } + "." + ext
+        val f = File(attachDir, name)
+        if (!f.exists()) { attachDir.mkdirs(); val tmp = File(attachDir, ".$name.tmp"); tmp.writeBytes(bytes); if (!tmp.renameTo(f)) { f.writeBytes(bytes); tmp.delete() } }
+        onChange?.invoke(false)
+        return name
+    }
+
+    /** Bild von einem anderen Gerät übernehmen (Name muss zum Inhalt passen). */
+    fun putAttachment(name: String, bytes: ByteArray): Boolean {
+        if (!ATT_NAME.matches(name) || bytes.size > MAX_ATTACHMENT) return false
+        val ext = imageExt(bytes) ?: return false
+        val expect = "bild-" + Crypto.sha256(bytes).take(8).joinToString("") { "%02x".format(it) } + "." + ext
+        if (expect != name) return false
+        val f = File(attachDir, name)
+        if (f.exists()) return false
+        attachDir.mkdirs()
+        val tmp = File(attachDir, ".$name.tmp"); tmp.writeBytes(bytes)
+        if (!tmp.renameTo(f)) { tmp.delete(); return false }
+        return true
+    }
+
     // ---------- Einstellungen, Tresor, Geräte ----------
 
     fun updateSettings(s: Settings) { settings = s; write("settings.json", JsonCfg.encodeToString(s)) }
@@ -371,6 +410,18 @@ class Store(val dir: File, val notesDir: File = File(dir, "Notizen")) {
 
     companion object {
         const val NB_META = ".notizbuch.json"
+        const val ATT_DIR = "Anhänge"
+        const val MAX_ATTACHMENT = 25 * 1024 * 1024
+        val ATT_NAME = Regex("^bild-[0-9a-f]{16}\\.(png|jpg|gif|webp)$")
+
+        /** Bildformat an den ersten Bytes erkennen. */
+        fun imageExt(b: ByteArray): String? = when {
+            b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte() -> "png"
+            b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte() -> "jpg"
+            b.size > 6 && String(b, 0, 4, Charsets.ISO_8859_1) == "GIF8" -> "gif"
+            b.size > 12 && String(b, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(b, 8, 4, Charsets.ISO_8859_1) == "WEBP" -> "webp"
+            else -> null
+        }
 
         fun newVault(name: String = "Meine Notizen"): Vault {
             val k = ByteArray(32).also { SecureRandom().nextBytes(it) }
