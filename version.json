@@ -1,0 +1,3 @@
+{"versionCode":400,"buildId":1796649329,"versionName":"0.4.0","commit":"7b432ac","sha256":"25201bc64198301f2a9559bdf2ddaffbfb4dd9c1ca4c8a4136551f12eaf4fc62","url":"https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.apk",
+ "desktop":{"windows":{"url":"https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-windows.jar","sha256":"1dd8211a7e88ee8a31a9520984df03c9c9146b8ca89ffd521bbae35ca7ce91ad"},
+            "linux":{"url":"https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-linux.jar","sha256":"0ef6813f4ac803dc93e10691586423b1f833dc57882b80f97532f9b7b675d4e3"}}}
