@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import app.pocketnote.ui.icons.FormatIndentDecrease
+import app.pocketnote.ui.icons.FormatIndentIncrease
 import app.pocketnote.ui.icons.CheckBox
 import app.pocketnote.ui.icons.Code
 import app.pocketnote.ui.icons.FormatBold
@@ -142,6 +144,10 @@ class EditorState(initial: String) {
     private var lastPush = 0L
     var canUndo by mutableStateOf(false); private set
     var canRedo by mutableStateOf(false); private set
+    /** Autokorrektur an/aus (Einstellungen). */
+    var autoCorrect = true
+    private var lastFix: AutoCorrect.Fix? = null
+    private val ignored = mutableSetOf<String>()
 
     private fun push(force: Boolean) {
         val now = System.currentTimeMillis()
@@ -160,8 +166,25 @@ class EditorState(initial: String) {
     /** Änderung durch Tippen; setzt Listen bei Enter automatisch fort. */
     fun onType(n: TextFieldValue) {
         if (n.text == value.text) { value = n; return }
+        val fix = lastFix; lastFix = null
+        // Rücktaste direkt nach einer Korrektur: Korrektur rückgängig machen und Wort merken
+        if (fix != null && value == fix.value && n.text.length == value.text.length - 1 && n.selection.collapsed && n.selection.start == value.selection.start - 1) {
+            push(true); ignored += fix.word; value = fix.undo; return
+        }
         push(force = n.text.length - value.text.length > 1 || value.text.length - n.text.length > 1)
-        value = continueList(value, n)
+        val old = value
+        val fix2 = if (autoCorrect) AutoCorrect.check(old, n, ignored) else null
+        var v = continueList(old, n)
+        if (fix2 != null) {
+            push(true)
+            if (v === n) { v = fix2.value; lastFix = fix2 }
+            else {
+                // Enter in einer Liste: erst korrigieren, dann Liste fortsetzen
+                val fc = fix2.value.selection.start
+                v = continueList(TextFieldValue(fix2.value.text.removeRange(fc - 1, fc), TextRange(fc - 1)), fix2.value)
+            }
+        }
+        value = v
     }
 
     fun apply(n: TextFieldValue) { if (n.text != value.text || n.selection != value.selection) { push(true); value = n } }
@@ -172,6 +195,8 @@ class EditorState(initial: String) {
     fun wrap(l: String, r: String = l) = apply(Md.wrap(value, l, r))
     fun prefix(p: String) = apply(Md.togglePrefix(value, p))
     fun insert(s: String) = apply(Md.insert(value, s))
+    /** Listenpunkt einrücken (Tab) bzw. ausrücken (Shift+Tab); macht aus normalem Text einen Listenpunkt. */
+    fun indent(out: Boolean) = apply(Md.indent(value, out))
 
     /** Teil nach "[[" vor dem Cursor (für Link-Vorschläge), sonst null. */
     fun linkQuery(): String? {
@@ -218,7 +243,7 @@ class EditorState(initial: String) {
         return TextFieldValue(t, TextRange(c + next.length))
     }
 
-    /** Tastenkürzel (PC): Strg+B/I/K/Z/Y, Strg+1..3, Tab für Einrücken. */
+    /** Tastenkürzel (PC): Strg+B/I/K/Z/Y, Strg+1..3, Tab/Shift+Tab für Listen ein-/ausrücken. */
     fun onKey(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
         val ctrl = e.isCtrlPressed || e.isMetaPressed
@@ -235,16 +260,7 @@ class EditorState(initial: String) {
             Key.L -> { prefix("- [ ] "); return true }
             else -> {}
         }
-        if (e.key == Key.Tab) {
-            val lineStart = value.text.lastIndexOf('\n', (value.selection.start - 1).coerceAtLeast(0)).let { if (value.selection.start == 0) 0 else it + 1 }
-            val line = value.text.substring(lineStart).substringBefore('\n')
-            if (Regex("^\\s*([-*+]|\\d+[.)]) ").containsMatchIn(line)) {
-                if (e.isShiftPressed) {
-                    if (line.startsWith("  ")) apply(TextFieldValue(value.text.removeRange(lineStart, lineStart + 2), TextRange((value.selection.start - 2).coerceAtLeast(lineStart))))
-                } else apply(TextFieldValue(value.text.substring(0, lineStart) + "  " + value.text.substring(lineStart), TextRange(value.selection.start + 2)))
-                return true
-            }
-        }
+        if (e.key == Key.Tab) { indent(e.isShiftPressed); return true }
         return false
     }
 }
@@ -266,6 +282,46 @@ object Md {
     fun insert(v: TextFieldValue, s: String): TextFieldValue {
         val a = v.selection.min; val b = v.selection.max
         return TextFieldValue(v.text.substring(0, a) + s + v.text.substring(b), TextRange(a + s.length))
+    }
+
+    private val listRe = Regex("^\\s*([-*+] \\[[ xX]] |[-*+] |\\d+[.)] )")
+
+    fun indent(v: TextFieldValue, out: Boolean): TextFieldValue {
+        val text = v.text
+        val selMax = if (!v.selection.collapsed && v.selection.max > 0 && text[v.selection.max - 1] == '\n') v.selection.max - 1 else v.selection.max
+        val a = text.lastIndexOf('\n', (v.selection.min - 1).coerceAtLeast(0)).let { if (v.selection.min == 0) 0 else it + 1 }
+        val bEnd = text.indexOf('\n', selMax.coerceAtLeast(a)).let { if (it < 0) text.length else it }
+        if (AutoCorrect.inCode(text, a)) {
+            // im Codeblock: 4 Leerzeichen
+            if (!out && v.selection.collapsed) return insert(v, "    ")
+            val lines = text.substring(a, bEnd).split('\n')
+            val o = lines.joinToString("\n") { if (out) it.removePrefix(it.take(4).takeWhile { c -> c == ' ' }) else "    $it" }
+            return TextFieldValue(text.substring(0, a) + o + text.substring(bEnd), TextRange(a, a + o.length))
+        }
+        val lines = text.substring(a, bEnd).split('\n')
+        val multi = lines.size > 1
+        val res = lines.map { l ->
+            val m = listRe.find(l)
+            when {
+                multi && l.isBlank() -> l
+                !out && m != null -> "  $l"
+                !out && l.isBlank() -> "- "
+                !out && Regex("^\\s*(#{1,6} |> |```|---)").containsMatchIn(l) -> l
+                !out -> l.takeWhile { it == ' ' } + "- " + l.trimStart(' ')
+                l.startsWith("\t") -> l.substring(1)
+                l.startsWith("  ") -> l.substring(2)
+                l.startsWith(" ") -> l.substring(1)
+                m != null -> l.substring(m.value.length)
+                else -> l
+            }
+        }
+        val o = res.joinToString("\n")
+        val t = text.substring(0, a) + o + text.substring(bEnd)
+        return if (v.selection.collapsed && !multi) {
+            val d = o.length - (bEnd - a)
+            val prefixEnd = a + (listRe.find(o)?.value?.length ?: 0)
+            TextFieldValue(t, TextRange((v.selection.start + d).coerceIn(prefixEnd.coerceAtMost(a + o.length), a + o.length)))
+        } else TextFieldValue(t, TextRange(a, a + o.length))
     }
 
     private val anyPrefix = Regex("^(#{1,6} |[-*+] \\[[ xX]] |[-*+] |\\d+[.)] |> )")
@@ -317,6 +373,8 @@ fun EditorToolbar(st: EditorState, modifier: Modifier = Modifier) {
         TbIcon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Aufzählung") { st.prefix("- ") }
         TbIcon(Icons.Rounded.FormatListNumbered, "Nummerierte Liste") { st.prefix("1. ") }
         TbIcon(Icons.Rounded.CheckBox, "Aufgabe (Strg+L)") { st.prefix("- [ ] ") }
+        TbIcon(Icons.Rounded.FormatIndentDecrease, "Ausrücken (Shift+Tab)") { st.indent(true) }
+        TbIcon(Icons.Rounded.FormatIndentIncrease, "Einrücken (Tab)") { st.indent(false) }
         TbSep()
         TbIcon(Icons.Rounded.Link, "Link auf Seite (Strg+K)") { st.wrap("[[", "]]") }
         TbIcon(Icons.Rounded.FormatQuote, "Zitat") { st.prefix("> ") }

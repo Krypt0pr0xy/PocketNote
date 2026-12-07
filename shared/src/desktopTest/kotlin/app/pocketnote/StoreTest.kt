@@ -91,12 +91,12 @@ class StoreTest {
         assertEquals("Übersicht", proj.body)
         assertEquals("Haus", a.children(proj.id).single().title)
 
-        val e = app.pocketnote.ui.EditorState("- [x] eins")
+        val e = app.pocketnote.ui.EditorState("- [x] eins").apply { autoCorrect = false }
         e.onType(androidx.compose.ui.text.input.TextFieldValue("- [x] eins\n", androidx.compose.ui.text.TextRange(11)))
         assertEquals("- [x] eins\n- [ ] ", e.value.text)
         e.onType(androidx.compose.ui.text.input.TextFieldValue(e.value.text + "\n", androidx.compose.ui.text.TextRange(e.value.text.length + 1)))
         assertEquals("- [x] eins\n", e.value.text, "leerer Punkt + Enter beendet die Liste")
-        val n2 = app.pocketnote.ui.EditorState("3. drei")
+        val n2 = app.pocketnote.ui.EditorState("3. drei").apply { autoCorrect = false }
         n2.onType(androidx.compose.ui.text.input.TextFieldValue("3. drei\n", androidx.compose.ui.text.TextRange(8)))
         assertEquals("3. drei\n4. ", n2.value.text)
         e.undo(); assertTrue(e.value.text.isNotEmpty())

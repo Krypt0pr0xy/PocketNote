@@ -359,6 +359,7 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
     val wide = LocalWide.current
     var title by remember { mutableStateOf(initial.title) }
     val ed = remember { EditorState(initial.body) }
+    ed.autoCorrect = a.settings.autoCorrect
     var dirty by remember { mutableStateOf(false) }
     var savedAt by remember { mutableStateOf(0L) }
     var menu by remember { mutableStateOf(false) }
@@ -448,7 +449,7 @@ private fun PageEditor(a: AppState, initial: Item, onBack: (() -> Unit)?, modifi
                             modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).onPreviewKeyEvent { ed.onKey(it) },
                             decorationBox = { inner ->
                                 Box {
-                                    if (ed.value.text.isEmpty()) Text("Hier schreiben …\n\nTipp: # Überschrift, - Liste, - [ ] Aufgabe, [[Seite]] verlinkt", style = st.copy(color = cs.onSurfaceVariant.copy(alpha = 0.5f)))
+                                    if (ed.value.text.isEmpty()) Text("Hier schreiben …\n\nTipp: # Überschrift, - Liste (Tab/Shift+Tab rückt ein/aus), - [ ] Aufgabe, [[Seite]] verlinkt", style = st.copy(color = cs.onSurfaceVariant.copy(alpha = 0.5f)))
                                     inner()
                                 }
                             },

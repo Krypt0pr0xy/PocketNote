@@ -60,6 +60,7 @@ data class Settings(
     /** Seiten im Lesemodus öffnen (sonst direkt im Editor). */
     val openInReadMode: Boolean = false,
     val monoEditor: Boolean = false,
+    val autoCorrect: Boolean = true,
     val textScale: Float = 1f,
     /** Feste Adressen anderer eigener Geräte ("192.168.1.20" oder "host:48231"), falls Broadcasts im Netz gesperrt sind. */
     val manualPeers: List<String> = emptyList(),

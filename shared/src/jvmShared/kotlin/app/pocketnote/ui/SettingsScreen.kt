@@ -65,6 +65,7 @@ fun SettingsScreen(a: AppState, bottomBar: @Composable () -> Unit) {
 
                 Header("Editor", Modifier.padding(top = 8.dp))
                 Toggle("Seiten im Lesemodus öffnen", "Aus: Seiten öffnen direkt zum Bearbeiten", st.openInReadMode) { a.updateSettings(st.copy(openInReadMode = it)) }
+                Toggle("Autokorrektur", "Tippfehler korrigieren, Satzanfang gross, -> wird →. Rücktaste direkt danach macht es rückgängig.", st.autoCorrect) { a.updateSettings(st.copy(autoCorrect = it)) }
                 Toggle("Schreibmaschinenschrift", "Gleich breite Zeichen beim Bearbeiten", st.monoEditor) { a.updateSettings(st.copy(monoEditor = it)) }
 
                 Header("Gerät", Modifier.padding(top = 8.dp))
