@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Baut Android-APK und PC-Versionen (Windows/Linux) und legt sie auf den Branch "apk"
+# Baut Android-APK und PC-Versionen (Windows, Linux: .deb, Arch, tar.gz) und legt sie auf den Branch "apk"
 # (ein einziger Commit, wird jedes Mal ersetzt). Download am Handy:
 #   https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.apk
 # version.json dort liest die Update-Funktion beider Apps.
@@ -55,6 +55,30 @@ printf 'Package: pocketnote\nVersion: %s\nArchitecture: amd64\nMaintainer: Pocke
 dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/PocketNote.deb" >/dev/null
 (cd "$TMP/pkg-linux" && tar -czf "$OUT/PocketNote-Linux.tar.gz" PocketNote)
 
+# Linux: Arch-Paket (.pkg.tar.zst für "sudo pacman -U"), gleicher Inhalt wie das .deb
+A="$TMP/arch"; mkdir -p "$A"; cp -r "$D/opt" "$D/usr" "$A/"
+SIZE=$(du -sb "$A" | cut -f1)
+cat > "$A/.PKGINFO" <<EOP
+pkgname = pocketnote
+pkgbase = pocketnote
+pkgver = $VER-1
+pkgdesc = Dezentrale Notiz-App: Notizen lokal als Markdown, Sync im lokalen Netz ohne Server
+url = https://github.com/Krypt0pr0xy/PocketNote
+builddate = $BUILD_ID
+packager = PocketNote <apk@localhost>
+size = $SIZE
+arch = x86_64
+license = custom
+depend = libxtst
+depend = libxrender
+depend = libxi
+depend = fontconfig
+depend = hicolor-icon-theme
+EOP
+OWN="--uid 0 --gid 0 --uname root --gname root"
+(cd "$A" && LANG=C bsdtar $OWN -czf .MTREE --format=mtree --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' .PKGINFO opt usr \
+  && LANG=C bsdtar $OWN --zstd -cf "$OUT/PocketNote.pkg.tar.zst" .PKGINFO .MTREE opt usr)
+
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 cat > "$OUT/version.json" <<EOJ
 {"versionCode":$CODE,"buildId":$BUILD_ID,"versionName":"$VER","commit":"$REV","sha256":"$(sha "$OUT/PocketNote.apk")","url":"$REPO/PocketNote.apk",
@@ -66,7 +90,7 @@ SIGKEY=keystore/update-ed25519.pem
 [ -f "$SIGKEY" ] || { echo "Signaturschlüssel $SIGKEY fehlt" >&2; exit 1; }
 openssl pkeyutl -sign -inkey "$SIGKEY" -rawin -in "$OUT/version.json" | base64 -w0 > "$OUT/version.sig"
 openssl pkeyutl -verify -pubin -inkey <(openssl pkey -in "$SIGKEY" -pubout) -rawin -in "$OUT/version.json" -sigfile <(base64 -d "$OUT/version.sig") >/dev/null
-printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Setup.exe\n- Linux (Debian/Ubuntu): %s/PocketNote.deb\n- Linux (andere): %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
+printf 'PocketNote %s (Commit %s)\n\n- Android: %s/PocketNote.apk\n- Windows: %s/PocketNote-Setup.exe\n- Linux (Debian/Ubuntu): %s/PocketNote.deb\n- Linux (Arch/Manjaro): %s/PocketNote.pkg.tar.zst\n- Linux (andere): %s/PocketNote-Linux.tar.gz\n' "$VER" "$REV" "$REPO" "$REPO" "$REPO" "$REPO" "$REPO" > "$OUT/README.md"
 ls -la "$OUT"
 git -C "$OUT" init -q -b apk
 git -C "$OUT" add -A

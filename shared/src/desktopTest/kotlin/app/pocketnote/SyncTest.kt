@@ -1,5 +1,6 @@
 package app.pocketnote
 
+import app.pocketnote.platform.*
 import app.pocketnote.crypto.Crypto
 import app.pocketnote.data.Item
 import app.pocketnote.data.Kind
@@ -19,7 +20,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
 class SyncTest {
-    private fun store() = Store(Files.createTempDirectory("pn").toFile())
+    private fun store() = Store(Files.createTempDirectory("pn").toFile().pn())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun waitFor(ms: Long = 8000, cond: () -> Boolean): Boolean {

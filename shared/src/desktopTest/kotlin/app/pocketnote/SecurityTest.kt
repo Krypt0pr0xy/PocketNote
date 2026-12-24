@@ -1,5 +1,6 @@
 package app.pocketnote
 
+import app.pocketnote.platform.*
 import app.pocketnote.crypto.Crypto
 import app.pocketnote.data.Item
 import app.pocketnote.data.Kind
@@ -32,7 +33,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SecurityTest {
-    private fun store() = Store(Files.createTempDirectory("pn").toFile())
+    private fun store() = Store(Files.createTempDirectory("pn").toFile().pn())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Test fun mlkemRoundTrip() {
@@ -49,8 +50,8 @@ class SecurityTest {
     private fun pair(keyA: ByteArray, keyB: ByteArray): Pair<Result<SecureChannel>, Result<SecureChannel>> {
         ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { ss ->
             var srv: Result<SecureChannel>? = null
-            val t = thread { srv = runCatching { ss.accept().let { SecureChannel.handshake(it, keyB, initiator = false) } } }
-            val cli = runCatching { SecureChannel.handshake(Socket(InetAddress.getLoopbackAddress(), ss.localPort), keyA, initiator = true) }
+            val t = thread { srv = runCatching { TcpSocket(ss.accept()).let { SecureChannel.handshake(it, keyB, initiator = false) } } }
+            val cli = runCatching { SecureChannel.handshake(TcpSocket(Socket(InetAddress.getLoopbackAddress(), ss.localPort)), keyA, initiator = true) }
             t.join(10_000)
             return cli to srv!!
         }
@@ -86,9 +87,9 @@ class SecurityTest {
 
     @Test fun localAddressFilter() {
         for (a in listOf("127.0.0.1", "192.168.1.5", "10.0.0.2", "172.16.4.4", "169.254.1.1", "100.100.1.1", "fd00::1", "fe80::1", "::1"))
-            assertTrue(Discovery.isLocal(InetAddress.getByName(a)), a)
+            assertTrue(Discovery.isLocal(a), a)
         for (a in listOf("8.8.8.8", "1.1.1.1", "100.128.0.1", "2001:4860::8888"))
-            assertFalse(Discovery.isLocal(InetAddress.getByName(a)), a)
+            assertFalse(Discovery.isLocal(a), a)
     }
 
     @Test fun pairingParallelGuessesLimited(): Unit = runBlocking {
@@ -160,7 +161,7 @@ class SecurityTest {
 
     @Test fun vaultFileOwnerOnly() {
         val s = store().apply { setVault(Store.newVault()) }
-        val f = java.io.File(s.dir, "vault.json")
+        val f = java.io.File(s.dir.path, "vault.json")
         val perms = Files.getPosixFilePermissions(f.toPath()).map { it.name }.toSet()
         assertEquals(setOf("OWNER_READ", "OWNER_WRITE"), perms)
     }

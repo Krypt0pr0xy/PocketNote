@@ -1,5 +1,6 @@
 package app.pocketnote.desktop
 
+import app.pocketnote.platform.pn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -34,7 +35,7 @@ class ScreensTest {
     }
 
     private fun state(): AppState {
-        val st = Store(Files.createTempDirectory("pnshot").toFile())
+        val st = Store(Files.createTempDirectory("pnshot").toFile().pn())
         val a = AppState(st, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), "Linux", st.dir)
         val nb = a.newNotebook("Projekte", 1)
         val p = a.newPage(nb.id, "Gartenhaus")

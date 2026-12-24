@@ -58,7 +58,8 @@ object DesktopFiles : FileActions {
     }
 
     override val canOpenFolder = true
-    override fun openFolder(dir: File) {
+    override fun openFolder(d: app.pocketnote.platform.File) {
+        val dir = File(d.path)
         Thread {
             runCatching { Desktop.getDesktop().open(dir) }.onFailure {
                 runCatching { ProcessBuilder(if (DesktopInfo.os == "windows") listOf("explorer", dir.absolutePath) else listOf("xdg-open", dir.absolutePath)).start() }

@@ -1,5 +1,6 @@
 package app.pocketnote.desktop
 
+import app.pocketnote.platform.pn
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -49,9 +50,9 @@ fun main(args: Array<String>) {
     }
 
     runCatching { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }  // Datei-Dialoge im Stil des Systems
-    val store = Store(DesktopInfo.dataDir, DesktopInfo.notesDir)
+    val store = Store(DesktopInfo.dataDir.pn(), DesktopInfo.notesDir.pn())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val state = AppState(store, scope, DesktopInfo.platform, DesktopInfo.exportDir, watchFiles = true)
+    val state = AppState(store, scope, DesktopInfo.platform, DesktopInfo.exportDir.pn(), watchFiles = true)
     state.start()
 
     application {

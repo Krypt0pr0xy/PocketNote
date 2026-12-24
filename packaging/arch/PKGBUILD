@@ -1,0 +1,33 @@
+# PKGBUILD für Arch Linux (selbst bauen: makepkg -si). Fertiges Paket: PocketNote.pkg.tar.zst auf dem Branch "apk".
+pkgname=pocketnote-bin
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Dezentrale Notiz-App: Notizen lokal als Markdown, Sync im lokalen Netz ohne Server"
+arch=('x86_64')
+url="https://github.com/Krypt0pr0xy/PocketNote"
+license=('custom')
+depends=('libxtst' 'libxrender' 'libxi' 'fontconfig' 'hicolor-icon-theme')
+provides=('pocketnote')
+conflicts=('pocketnote')
+source=("PocketNote-Linux.tar.gz::https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-Linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -d "$pkgdir/opt/pocketnote"
+  cp -r PocketNote/runtime PocketNote/lib "$pkgdir/opt/pocketnote/"
+  install -Dm644 PocketNote/pocketnote.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/pocketnote.png"
+  install -d "$pkgdir/usr/bin"
+  printf '#!/bin/sh\nexec /opt/pocketnote/runtime/bin/java -jar /opt/pocketnote/lib/PocketNote.jar "$@"\n' > "$pkgdir/usr/bin/pocketnote"
+  chmod 755 "$pkgdir/usr/bin/pocketnote"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/pocketnote.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=PocketNote
+Comment=Notizen, lokal und ohne Server
+Exec=pocketnote
+Icon=pocketnote
+Categories=Office;Utility;
+Terminal=false
+StartupWMClass=app-pocketnote-desktop-MainKt
+DESK
+}

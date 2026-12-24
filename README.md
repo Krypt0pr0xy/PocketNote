@@ -13,6 +13,7 @@
   <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.apk"><img src="https://img.shields.io/badge/Android-APK-2EA66F?style=for-the-badge&logo=android&logoColor=white" alt="APK"></a>
   <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote-Setup.exe"><img src="https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows"></a>
   <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.deb"><img src="https://img.shields.io/badge/Linux-.deb-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux"></a>
+  <a href="https://github.com/Krypt0pr0xy/PocketNote/raw/apk/PocketNote.pkg.tar.zst"><img src="https://img.shields.io/badge/Arch-pkg-1793D1?style=for-the-badge&logo=archlinux&logoColor=white" alt="Arch Linux"></a>
   <img src="https://img.shields.io/badge/Kotlin-Compose%20Multiplatform-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin">
 </p>
 
@@ -36,7 +37,14 @@
 | 📷 **Koppeln per QR-Code** | PC zeigt QR-Code, Handy scannt ihn mit der Kamera |
 | 🎨 **4 Designs** | Kontrast, Feuilleton, Magazin, Terminal, jeweils hell und dunkel, wie in allen Pocket-Apps |
 | ⬆️ **Automatische Updates** | PC: lädt neue Versionen im Hintergrund, Neustart mit einem Klick. Android: Hinweis beim Start |
-| 🖥️ **Einfache Installation** | Windows: Setup.exe (ohne Adminrechte, Startmenü + Desktop). Linux: .deb oder portables Archiv. Java ist eingebaut |
+| 🖥️ **Einfache Installation** | Windows: Setup.exe (ohne Adminrechte, Startmenü + Desktop). Linux: .deb (Debian/Ubuntu/Mint), .pkg.tar.zst (Arch/Manjaro) oder portables Archiv. Java ist eingebaut |
+| 🍏 **iPhone/iPad (vorbereitet)** | Gleicher Code wie Android/PC; bauen auf einem Mac mit Xcode, siehe [docs/IOS.md](docs/IOS.md) |
+
+## Installation unter Linux
+
+- **Debian/Ubuntu/Mint:** `sudo apt install ./PocketNote.deb`
+- **Arch/Manjaro/EndeavourOS:** `sudo pacman -U PocketNote.pkg.tar.zst` (oder selbst bauen: `packaging/arch/PKGBUILD` mit `makepkg -si`)
+- **Andere:** `PocketNote-Linux.tar.gz` entpacken und `PocketNote/bin/PocketNote` starten
 
 ## Geräte verbinden
 

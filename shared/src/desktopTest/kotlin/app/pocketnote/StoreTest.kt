@@ -1,5 +1,6 @@
 package app.pocketnote
 
+import app.pocketnote.platform.*
 import app.pocketnote.data.Item
 import app.pocketnote.data.Kind
 import app.pocketnote.data.Store
@@ -16,7 +17,7 @@ class StoreTest {
 
     @Test fun readableMarkdownLayout() {
         val d = tmp()
-        val s = Store(d)
+        val s = Store(d.pn())
         s.save(Item("nb", Kind.NOTEBOOK, title = "Projekte"))
         s.save(Item("p1", Kind.PAGE, parent = "nb", title = "Gartenhaus", body = "# Hallo\nText"))
         s.save(Item("p2", Kind.PAGE, parent = "p1", title = "Material/Liste"))
@@ -30,19 +31,19 @@ class StoreTest {
         assertTrue(File(d, "Notizen/Projekte/Schuppen.md").exists())
         assertTrue(File(d, "Notizen/Projekte/Schuppen/Material_Liste.md").exists())
         // Neu laden ergibt denselben Stand
-        val s2 = Store(d)
+        val s2 = Store(d.pn())
         assertEquals("Schuppen", s2.get("p1")!!.title)
         assertEquals("p1", s2.get("p2")!!.parent)
         assertEquals(s.get("p1")!!.vv, s2.get("p1")!!.vv)
         // Löschen entfernt Dateien, Grabstein bleibt
         s2.saveAll(listOf(s2.get("p1")!!.copy(deleted = true), s2.get("p2")!!.copy(deleted = true)))
         assertFalse(File(d, "Notizen/Projekte/Schuppen.md").exists())
-        assertTrue(Store(d).get("p1")!!.deleted)
+        assertTrue(Store(d.pn()).get("p1")!!.deleted)
     }
 
     @Test fun externalEdits() {
         val d = tmp()
-        val s = Store(d)
+        val s = Store(d.pn())
         s.save(Item("nb", Kind.NOTEBOOK, title = "Privat"))
         s.save(Item("p1", Kind.PAGE, parent = "nb", title = "Einkauf", body = "Milch"))
         val f = File(d, "Notizen/Privat/Einkauf.md")
@@ -70,7 +71,7 @@ class StoreTest {
         File(d, "items").mkdirs()
         File(d, "items/nb.json").writeText(app.pocketnote.data.JsonCfg.encodeToString(Item.serializer(), Item("nb", Kind.NOTEBOOK, title = "Alt", vv = mapOf("x" to 3))))
         File(d, "items/p.json").writeText(app.pocketnote.data.JsonCfg.encodeToString(Item.serializer(), Item("p", Kind.PAGE, parent = "nb", title = "Seite", body = "Inhalt", vv = mapOf("x" to 5))))
-        val s = Store(d)
+        val s = Store(d.pn())
         assertEquals("Inhalt", s.get("p")!!.body)
         assertEquals(mapOf("x" to 5L), s.get("p")!!.vv, "Version bleibt (kein neuer Sync-Konflikt)")
         assertTrue(File(d, "Notizen/Alt/Seite.md").exists())
@@ -78,7 +79,7 @@ class StoreTest {
     }
 
     @Test fun importFolderAndEditorLists() {
-        val s = Store(tmp())
+        val s = Store(tmp().pn())
         val a = AppState(s, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), "Test", s.dir)
         val n = a.importFiles(listOf(
             ImportFile(listOf("Vault", "Index.md"), "# Start"),

@@ -1,5 +1,6 @@
 package app.pocketnote
 
+import app.pocketnote.platform.*
 import app.pocketnote.data.Item
 import app.pocketnote.data.Kind
 import app.pocketnote.data.Store
@@ -23,7 +24,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImageTest {
-    private fun store() = Store(Files.createTempDirectory("pn").toFile())
+    private fun store() = Store(Files.createTempDirectory("pn").toFile().pn())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun png(w: Int = 40, h: Int = 30, c: Color = Color.ORANGE): ByteArray {
@@ -52,7 +53,7 @@ class ImageTest {
         val bytes = png()
         val name = s.addAttachment(bytes)!!
         assertTrue(Store.ATT_NAME.matches(name))
-        assertTrue(File(s.notesDir, "Anhänge/$name").readBytes().contentEquals(bytes), "Bild liegt lesbar im Notizordner")
+        assertTrue(File(s.notesDir.jvm(), "Anhänge/$name").readBytes().contentEquals(bytes), "Bild liegt lesbar im Notizordner")
         assertEquals(name, s.addAttachment(bytes), "gleiches Bild = gleicher Name, kein Duplikat")
         assertNotNull(s.attachment("Anhänge/$name"))
         assertNull(s.addAttachment("kein bild".toByteArray()))

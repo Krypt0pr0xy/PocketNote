@@ -42,3 +42,12 @@ mitgeschnittene Kopplungen sind durch ML-KEM geschützt. X25519 bleibt als klass
 
 Restrisiken: Ein Angreifer im Netz kann eine laufende Kopplung durch 3 Fehlversuche abbrechen (dann neu starten) und
 Verbindungen stören (DoS). Der 8-stellige Code allein hat 1 : 33 Mio. Trefferchance bei 3 Versuchen; per QR-Code zusätzlich 256 Bit.
+
+## iPhone
+
+Auf Android und PC kommen die Verfahren aus BouncyCastle/JCA. Auf dem iPhone gibt es keine JVM: dort laufen
+dieselben Verfahren (SHA-2, HMAC/HKDF, AES-256-GCM, X25519, ML-KEM-768, SRP-6a, Ed25519-Prüfung) als reiner
+Kotlin-Code (`shared/src/commonMain/.../crypto/pure`), der in den Tests bitgenau gegen BouncyCastle geprüft wird
+(auch geräteübergreifend: Handshake, Kopplung, ML-KEM in beide Richtungen). Zufall kommt von `SecRandomCopyBytes`.
+Hinweis: Das reine AES nutzt eine Tabellen-S-Box und ist damit nicht gegen Cache-Timing-Angriffe gehärtet; für
+eine App, die nur eigene Geräte im lokalen Netz bedient, ist das ein geringes Risiko.

@@ -1,5 +1,6 @@
 package app.pocketnote
 
+import app.pocketnote.platform.pn
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
@@ -24,11 +25,11 @@ class MainViewModel(app: android.app.Application) : androidx.lifecycle.AndroidVi
     // Notizen lesbar als Markdown unter Android/data/app.pocketnote/files/Notizen (per USB/Dateimanager erreichbar)
     val store = run {
         System.setProperty("pocketnote.deviceName", android.os.Build.MODEL)
-        Store(File(app.filesDir, "notes"), File(app.getExternalFilesDir(null) ?: app.filesDir, "Notizen"))
+        Store(File(app.filesDir, "notes").pn(), File(app.getExternalFilesDir(null) ?: app.filesDir, "Notizen").pn())
     }
     val state = AppState(
         store, viewModelScope, "Android",
-        exportDir = app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: app.filesDir,
+        exportDir = (app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: app.filesDir).pn(),
         onNetStart = { runCatching { mlock.acquire() } },
         onNetStop = { runCatching { if (mlock.isHeld) mlock.release() } },
     )
